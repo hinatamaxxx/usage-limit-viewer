@@ -91,18 +91,11 @@ internal static class Verification
             var claudeLive = ClaudeUsageApi.Parse(claudeApi.RootElement, DateTimeOffset.UtcNow);
             Check(claudeLive.Quotas.Count == 2 && claudeLive.Quotas[0].Remaining == 87.5 && claudeLive.Quotas[1].Label == "週間" &&
                 claudeLive.Quotas[1].Remaining == 60 && claudeLive.Error == null, "Claude usage API becomes remaining quota", results);
-            var stored = """{"claudeAiOauth":{"accessToken":"old","refreshToken":"r1","expiresAt":1000,"refreshTokenExpiresAt":2000,"scopes":["user:inference"],"subscriptionType":"pro","rateLimitTier":"default_claude_ai"},"other":1}""";
-            using var renewal = JsonDocument.Parse("""{"access_token":"new","refresh_token":"r2","expires_in":28800,"refresh_token_expires_in":2592000,"scope":"user:inference user:profile"}""");
-            var renewedAt = new DateTimeOffset(2026, 9, 28, 0, 0, 0, TimeSpan.Zero);
-            var renewedJson = ClaudeUsageApi.ApplyRenewal(stored, renewal.RootElement, renewedAt);
-            var renewed = ClaudeUsageApi.ParseToken(renewedJson);
-            Check(renewed is { Access: "new", Refresh: "r2" } && renewed.Value.Expires == renewedAt.AddHours(8) && renewed.Value.Scopes.Length == 2 &&
-                renewedJson.Contains("\"subscriptionType\":\"pro\"") && renewedJson.Contains("\"other\":1") &&
-                renewedJson.Contains(renewedAt.AddDays(30).ToUnixTimeMilliseconds().ToString()),
-                "Claude sign-in renewal keeps CLI fields and rotates tokens", results);
-            using var renewalWithoutRotation = JsonDocument.Parse("""{"access_token":"new","expires_in":60}""");
-            Check(ClaudeUsageApi.ParseToken(ClaudeUsageApi.ApplyRenewal(stored, renewalWithoutRotation.RootElement, renewedAt))?.Refresh == "r1",
-                "Claude renewal without a new refresh token keeps the old one", results);
+            Check(ClaudeUsageApi.ParseToken("""{"claudeAiOauth":{"accessToken":"a","refreshToken":"r","expiresAt":1000}}""") is { Access: "a", Refresh: "r" } stored &&
+                stored.Expires == DateTimeOffset.FromUnixTimeMilliseconds(1000),
+                "Claude sign-in is read from the CLI credentials", results);
+            Check(ClaudeUsageApi.ParseToken("""{"claudeAiOauth":{"accessToken":"","refreshToken":"","expiresAt":0}}""") is { Access.Length: 0 },
+                "A sign-in the CLI cleared reads as empty", results);
             Check(ClaudeUsageApi.ParseToken("not json") == null && ClaudeUsageApi.ParseToken("""{"claudeAiOauth":{}}""") == null,
                 "Invalid Claude sign-in is ignored", results);
             using var claudeEmpty = JsonDocument.Parse("""{"five_hour":null}""");

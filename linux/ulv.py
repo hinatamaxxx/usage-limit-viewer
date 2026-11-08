@@ -228,9 +228,6 @@ def antigravity():
 # ── Claude Code ────────────────────────────────────────────
 
 CREDENTIALS = os.path.join(HOME, ".claude", ".credentials.json")
-# Same endpoint and client as the Claude Code CLI.
-TOKEN_URL = "https://platform.claude.com/v1/oauth/token"
-CLIENT_ID = "9d1c250a-e61b-44d9-88ed-5944d1962f5e"
 claude_retry_after = 0.0
 claude_backoff = 0.0        # grows 2, 4, 8 ... 30 minutes while the API keeps answering 429
 API_INTERVAL = 175          # the usage API rate-limits polling every minute; ask about every 3 minutes
@@ -246,8 +243,7 @@ def read_token():
         return None
     exp = o.get("expiresAt")
     return {"access": o["accessToken"], "refresh": o.get("refreshToken"),
-            "expires": exp / 1000 if isinstance(exp, (int, float)) else float("inf"),
-            "scopes": [s for s in o.get("scopes") or [] if isinstance(s, str)]}
+            "expires": exp / 1000 if isinstance(exp, (int, float)) else float("inf")}
 
 
 def http(method, url, headers=None, body=None, timeout=15):
@@ -263,42 +259,6 @@ def http(method, url, headers=None, body=None, timeout=15):
             return r.status, r.read(), r.headers
     except urllib.error.HTTPError as e:
         return e.code, e.read(), e.headers
-
-
-def renew(token):
-    """Renews the CLI sign-in the way the CLI does and writes it back, so the CLI keeps the rotated refresh token."""
-    if not token.get("refresh"):
-        raise LoginRequired
-    body = {"grant_type": "refresh_token", "refresh_token": token["refresh"], "client_id": CLIENT_ID}
-    if token["scopes"]:
-        body["scope"] = " ".join(token["scopes"])
-    status, data, _ = http("POST", TOKEN_URL, body=body)
-    if status != 200:
-        latest = read_token()   # the CLI may have rotated it first
-        if latest and latest["expires"] > now() + 60:
-            return latest
-        raise LoginRequired
-    renewal = json.loads(data)
-    with open(CREDENTIALS) as f:
-        root = json.load(f)
-    oauth = root["claudeAiOauth"]
-    if oauth.get("refreshToken") != token["refresh"] and (oauth.get("expiresAt") or 0) / 1000 > now() + 60:
-        return read_token()
-    t = now()
-    oauth["accessToken"] = renewal["access_token"]
-    if isinstance(renewal.get("refresh_token"), str):
-        oauth["refreshToken"] = renewal["refresh_token"]
-    oauth["expiresAt"] = int((t + float(renewal["expires_in"])) * 1000)
-    if isinstance(renewal.get("refresh_token_expires_in"), (int, float)):
-        oauth["refreshTokenExpiresAt"] = int((t + renewal["refresh_token_expires_in"]) * 1000)
-    if isinstance(renewal.get("scope"), str) and renewal["scope"].strip():
-        oauth["scopes"] = renewal["scope"].split()
-    fd, tmp = tempfile.mkstemp(dir=os.path.dirname(CREDENTIALS), prefix=".credentials.", suffix=".tmp")
-    with os.fdopen(fd, "w") as f:
-        json.dump(root, f, separators=(",", ":"))
-    os.chmod(tmp, 0o600)
-    os.replace(tmp, CREDENTIALS)
-    return read_token() or (_ for _ in ()).throw(LoginRequired())
 
 
 def claude_usage(access):
@@ -409,16 +369,19 @@ def claude_api(force=False):
     if now() < claude_retry_after:
         raise RuntimeError("Claudeの使用状況の取得を一時的に控えています")
     token = read_token()
-    if not token:
+    if not token or not token["access"]:
         raise LoginRequired
-    # The CLI only renews its sign-in when it calls the model, so an idle CLI leaves the token expired.
-    if token["expires"] <= now() + 300:
-        token = renew(token)
+    # Only the CLI renews its sign-in. Refresh tokens are single-use, and renewing here without the CLI's lock can
+    # collide with it and end the sign-in. An expired token just means the CLI has been idle: wait for its next use.
+    if token["expires"] <= now():
+        if not token["refresh"]:
+            raise LoginRequired
+        raise RuntimeError("Claude Code を使うと更新を再開します")
     status, data, headers = claude_usage(token["access"])
-    if status == 401 and token.get("refresh"):
-        latest = read_token()
-        token = latest if latest and latest["access"] != token["access"] and latest["expires"] > now() + 60 else renew(latest or token)
-        status, data, headers = claude_usage(token["access"])
+    if status == 401:
+        latest = read_token()   # the CLI may have rotated it meanwhile
+        if latest and latest["access"] and latest["access"] != token["access"]:
+            status, data, headers = claude_usage(latest["access"])
     if status == 429:
         # Retry-After often says 0; asking again right away only keeps the limit going, so wait longer each time.
         try:

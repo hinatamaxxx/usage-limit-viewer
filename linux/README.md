@@ -47,7 +47,7 @@ python3 ~/.local/lib/usage-limit-viewer/ulv.py diagnose
 
 `diagnose` は各サービスを 1 回ずつ読み、結果か、取得できない理由を表示します。ログイン情報やトークンは表示しません。
 
-Claude のログイン情報（`~/.claude/.credentials.json`）の期限が切れているときは、Claude Code CLI と同じ方法で更新し、同じファイルに書き戻します。CLI はそのまま使えます。
+Claude のログイン情報（`~/.claude/.credentials.json`）は読むだけで、更新は Claude Code CLI に任せます。CLI をしばらく使わず期限が切れている間は、次に CLI を使うまで Claude の残量の更新が止まります。
 
 ## 外し方
 

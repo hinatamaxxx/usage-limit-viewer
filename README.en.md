@@ -84,7 +84,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File "$env:LOCALAPPDATA\Programs\
 
 ## Data and sign-ins
 
-Settings and quota cache are stored on this PC. The app uses Claude's sign-in only for quota requests and authentication renewal with Anthropic. If it expires, the app renews the CLI sign-in and writes it back to the CLI credentials file. Credentials are not copied to a separate app-owned location or written to logs.
+Settings and quota cache are stored on this PC. The app uses Claude's sign-in only for quota requests to Anthropic. Renewing the sign-in is left to the Claude Code CLI: the app only reads the CLI credentials file and never changes it. While the sign-in has expired because the CLI has been idle, Claude quota stops updating until the CLI is next used. Credentials are not copied to a separate app-owned location or written to logs.
 
 ### Registry and files the app changes
 

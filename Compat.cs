@@ -96,12 +96,6 @@ namespace UsageLimitViewer
             catch (System.Management.ManagementException) { }
             try { if (!process.HasExited) process.Kill(); } catch (InvalidOperationException) { } catch (System.ComponentModel.Win32Exception) { }
         }
-
-        internal static void MoveOver(string source, string destination)
-        {
-            if (File.Exists(destination)) File.Replace(source, destination, null);
-            else File.Move(source, destination);
-        }
     }
 }
 
