@@ -19,9 +19,6 @@ internal static class ClaudeUsageApi
     private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(15) };
     private static string CredentialsPath => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".claude", ".credentials.json");
 
-    // Same endpoint and client as the Claude Code CLI (TOKEN_URL / CLIENT_ID in its OAuth config).
-    private const string TokenUrl = "https://platform.claude.com/v1/oauth/token";
-    private const string ClientId = "9d1c250a-e61b-44d9-88ed-5944d1962f5e";
     private static DateTimeOffset retryAfter = DateTimeOffset.MinValue;
 
     // Just under the 60-second poll, so every poll asks; a 429 backs off and the last values stay on screen meanwhile.
@@ -62,17 +59,20 @@ internal static class ClaudeUsageApi
         if (LoadCache() is { } cached && DateTimeOffset.UtcNow - cached.Updated < (force ? ManualInterval : MinimumInterval)) return cached;
         if (DateTimeOffset.UtcNow < retryAfter) throw new IOException(L.T("Claudeの使用状況の取得を一時的に控えています"));
         var token = ReadToken() ?? throw new ClaudeLoginRequiredException();
-        // The CLI only renews its sign-in when it calls the model, so an idle CLI leaves the token expired.
-        if (token.Expires <= DateTimeOffset.UtcNow.AddMinutes(5)) token = await Renew(token, stop);
+        if (token.Access.Length == 0) throw new ClaudeLoginRequiredException();
+        // Only the CLI renews its sign-in. Refresh tokens are single-use, and renewing here without the CLI's lock can
+        // collide with it and end the sign-in. An expired token just means the CLI has been idle: wait for its next use.
+        if (token.Expires <= DateTimeOffset.UtcNow)
+        {
+            if (string.IsNullOrEmpty(token.Refresh)) throw new ClaudeLoginRequiredException();
+            throw new IOException(L.T("Claude Code を使うと更新を再開します"));
+        }
         var response = await SendUsage(token.Access, stop);
-        // A sign-in that looks valid can still be refused when the CLI rotated it meanwhile: renew once, then ask again.
-        if (response.StatusCode == HttpStatusCode.Unauthorized && token.Refresh != null)
+        // A sign-in that looks valid can still be refused when the CLI rotated it meanwhile: ask again with the new one.
+        if (response.StatusCode == HttpStatusCode.Unauthorized && ReadToken() is { Access.Length: > 0 } latest && latest.Access != token.Access)
         {
             response.Dispose();
-            var latest = ReadToken();
-            token = latest is { } fresh && fresh.Access != token.Access && fresh.Expires > DateTimeOffset.UtcNow.AddMinutes(1)
-                ? fresh : await Renew(latest ?? token, stop);
-            response = await SendUsage(token.Access, stop);
+            response = await SendUsage(latest.Access, stop);
         }
         using var _ = response;
         if (response.StatusCode == (HttpStatusCode)429)
@@ -99,7 +99,7 @@ internal static class ClaudeUsageApi
         return await Http.SendAsync(request, stop);
     }
 
-    internal readonly record struct Token(string Access, string? Refresh, DateTimeOffset Expires, string[] Scopes);
+    internal readonly record struct Token(string Access, string? Refresh, DateTimeOffset Expires);
 
     private static Token? ReadToken()
     {
@@ -118,55 +118,9 @@ internal static class ClaudeUsageApi
             var expires = oauth.TryGetProperty("expiresAt", out var e) && e.TryGetInt64(out var ms)
                 ? DateTimeOffset.FromUnixTimeMilliseconds(ms) : DateTimeOffset.MaxValue;
             var refresh = oauth.TryGetProperty("refreshToken", out var r) && r.ValueKind == JsonValueKind.String ? r.GetString() : null;
-            var scopes = oauth.TryGetProperty("scopes", out var sc) && sc.ValueKind == JsonValueKind.Array
-                ? sc.EnumerateArray().Where(x => x.ValueKind == JsonValueKind.String).Select(x => x.GetString()!).ToArray() : [];
-            return new Token(access.GetString()!, refresh, expires, scopes);
+            return new Token(access.GetString()!, refresh, expires);
         }
         catch (Exception e) when (e is JsonException or ArgumentOutOfRangeException) { return null; }
-    }
-
-    // Renews the CLI sign-in the way the CLI does and writes it back, so the CLI keeps working with the rotated refresh token.
-    private static async Task<Token> Renew(Token token, CancellationToken stop)
-    {
-        if (token.Refresh == null) throw new ClaudeLoginRequiredException();
-        var body = new Dictionary<string, string> { ["grant_type"] = "refresh_token", ["refresh_token"] = token.Refresh, ["client_id"] = ClientId };
-        if (token.Scopes.Length > 0) body["scope"] = string.Join(" ", token.Scopes);
-        using var response = await Http.PostAsync(TokenUrl, new StringContent(JsonSerializer.Serialize(body), System.Text.Encoding.UTF8, "application/json"), stop);
-        if (!response.IsSuccessStatusCode)
-        {
-            // Another process (the CLI) may have rotated the refresh token first; use its fresh sign-in if so.
-            if (ReadToken() is { } latest && latest.Expires > DateTimeOffset.UtcNow.AddMinutes(1)) return latest;
-            throw new ClaudeLoginRequiredException();
-        }
-        using var doc = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
-        var now = DateTimeOffset.UtcNow;
-        var json = File.ReadAllText(CredentialsPath);
-        if (ParseToken(json) is { } current && current.Refresh != token.Refresh && current.Expires > now.AddMinutes(1)) return current;
-        var updated = ApplyRenewal(json, doc.RootElement, now);
-        var temp = CredentialsPath + ".usage-limit-viewer.tmp";
-        File.WriteAllText(temp, updated, new System.Text.UTF8Encoding(false));
-        UsageLimitViewer.Compat.MoveOver(temp, CredentialsPath);
-        return ParseToken(updated) ?? throw new ClaudeLoginRequiredException();
-    }
-
-    // Updates only the renewed fields and keeps everything else the CLI stored.
-    internal static string ApplyRenewal(string credentials, JsonElement renewal, DateTimeOffset now)
-    {
-        var root = System.Text.Json.Nodes.JsonNode.Parse(credentials)!.AsObject();
-        var oauth = root["claudeAiOauth"]!.AsObject();
-        oauth["accessToken"] = renewal.GetProperty("access_token").GetString();
-        if (renewal.TryGetProperty("refresh_token", out var refresh) && refresh.ValueKind == JsonValueKind.String)
-            oauth["refreshToken"] = refresh.GetString();
-        oauth["expiresAt"] = (now + TimeSpan.FromSeconds(renewal.GetProperty("expires_in").GetDouble())).ToUnixTimeMilliseconds();
-        if (renewal.TryGetProperty("refresh_token_expires_in", out var life) && life.TryGetDouble(out var seconds))
-            oauth["refreshTokenExpiresAt"] = (now + TimeSpan.FromSeconds(seconds)).ToUnixTimeMilliseconds();
-        if (renewal.TryGetProperty("scope", out var scope) && scope.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(scope.GetString()))
-        {
-            var scopes = new System.Text.Json.Nodes.JsonArray();
-            foreach (var item in scope.GetString()!.Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries)) scopes.Add(item);
-            oauth["scopes"] = scopes;
-        }
-        return root.ToJsonString();
     }
 
     internal static Reading Parse(JsonElement root, DateTimeOffset captured)

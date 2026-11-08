@@ -22,6 +22,7 @@
     "ログインが切れています":  "Signed out",
     "ログイン":  "Sign in",
     "Claudeの使用状況の取得を一時的に控えています":  "Pausing Claude usage requests briefly",
+    "Claude Code を使うと更新を再開します":  "Updates resume when you use Claude Code",
     "Claudeの使用状況を取得できません":  "Cannot get Claude usage",
     "Claude Code CLI経由":  "Via Claude Code CLI",
     "Grok CLIで再ログインしてください（grok login）":  "Sign in again with the Grok CLI (grok login)",
