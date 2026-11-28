@@ -52,13 +52,42 @@ Item {
     Component.onCompleted: waitChange()
 
     // ── 表示の文字 ─────────────────────────
-    // 「5時間」と「週間」の両方がある（Claude Code、Codex の一部のプラン）ときは「20%(80%)」、それ以外は最も少ない枠
+    // 「5時間」と「週間」の両方がある（Claude Code、Codex の一部のプラン、Antigravity）ときは「20%(80%)」、それ以外は最も少ない枠
+    function parseWindow(label) {
+        if (label === "5時間") return { group: "", kind: "5h" }
+        if (label === "週間") return { group: "", kind: "weekly" }
+        const low = (label || "").toLowerCase()
+        const suffixes = [["five_hour", "5h"], ["five-hour", "5h"], ["5hr", "5h"], ["5h", "5h"],
+                          ["seven_day", "weekly"], ["seven-day", "weekly"], ["weekly", "weekly"], ["7d", "weekly"]]
+        for (let i = 0; i < suffixes.length; i++) {
+            const s = suffixes[i][0], k = suffixes[i][1]
+            if (low === s) return { group: "", kind: k }
+            if (low.length > s.length + 1 && low.endsWith(s) && (low[low.length - s.length - 1] === "-" || low[low.length - s.length - 1] === "_"))
+                return { group: low.slice(0, low.length - s.length - 1), kind: k }
+        }
+        return { group: low, kind: "other" }
+    }
     function compact(r) {
         // モデルごとの枠（「週間 · Fable」など）は、そのモデルを使うときだけの上限なので、タスクバーには出さない（「使用状況」に出す）
         const all = r.quotas || []
         const q = all.some(x => x.label.indexOf(" · ") < 0) ? all.filter(x => x.label.indexOf(" · ") < 0) : all
         if (q.length === 0) return "—"
-        const five = q.find(x => x.label === "5時間"), week = q.find(x => x.label === "週間")
+        let five = q.find(x => x.label === "5時間"), week = q.find(x => x.label === "週間")
+        if (!five && !week) {
+            const groups = {}
+            const order = []
+            for (let i = 0; i < q.length; i++) {
+                const p = parseWindow(q[i].label)
+                if (p.kind !== "5h" && p.kind !== "weekly") continue
+                if (!groups[p.group]) { groups[p.group] = {}; order.push(p.group) }
+                if (!groups[p.group][p.kind]) groups[p.group][p.kind] = q[i]
+            }
+            order.sort((a, b) => (a === "gemini" ? 0 : 1) - (b === "gemini" ? 0 : 1))
+            for (let i = 0; i < order.length; i++) {
+                const g = groups[order[i]]
+                if (g["5h"] && g["weekly"]) { five = g["5h"]; week = g["weekly"]; break }
+            }
+        }
         if (five && week) {
             const a = fiveHourFirst ? five : week, b = a === five ? week : five
             return Math.round(a.remaining) + "%(" + Math.round(b.remaining) + "%)"

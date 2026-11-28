@@ -108,6 +108,28 @@ internal static class QuotaParser
         if (reading.Quotas.Count == 0) throw new IOException(L.T("agyの残量応答が空でした"));
         return reading;
     }
+    internal enum QuotaWindow { Other, FiveHour, Weekly }
+    private static readonly (string Suffix, QuotaWindow Window)[] WindowSuffixes =
+    [
+        ("five_hour", QuotaWindow.FiveHour), ("five-hour", QuotaWindow.FiveHour),
+        ("5hr", QuotaWindow.FiveHour), ("5h", QuotaWindow.FiveHour),
+        ("seven_day", QuotaWindow.Weekly), ("seven-day", QuotaWindow.Weekly),
+        ("weekly", QuotaWindow.Weekly), ("7d", QuotaWindow.Weekly),
+    ];
+    internal static (string Group, QuotaWindow Window) ParseQuotaWindow(string label)
+    {
+        if (label == "5時間") return ("", QuotaWindow.FiveHour);
+        if (label == "週間") return ("", QuotaWindow.Weekly);
+        foreach (var (suffix, window) in WindowSuffixes)
+        {
+            if (label.Equals(suffix, StringComparison.OrdinalIgnoreCase)) return ("", window);
+            if (label.Length > suffix.Length + 1 &&
+                label.EndsWith(suffix, StringComparison.OrdinalIgnoreCase) &&
+                label[label.Length - suffix.Length - 1] is '-' or '_')
+                return (label.Substring(0, label.Length - suffix.Length - 1), window);
+        }
+        return (label, QuotaWindow.Other);
+    }
     public static Reading Antigravity(JsonElement root, DateTimeOffset? timestamp)
     {
         var rows = new List<Quota>();
@@ -120,6 +142,23 @@ internal static class QuotaParser
                 if (item.Value.TryGetProperty("reset_time", out var r) && r.ValueKind == JsonValueKind.String && DateTimeOffset.TryParse(r.GetString(), out var dt)) reset = dt;
                 rows.Add(new(item.Name, fraction * 100, reset));
             }
+        if (rows.Count > 1)
+        {
+            var groupOrder = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+            foreach (var row in rows)
+            {
+                var (group, _) = ParseQuotaWindow(row.Label);
+                if (!groupOrder.ContainsKey(group)) groupOrder[group] = groupOrder.Count;
+            }
+            rows = rows
+                .Select((row, index) => (row, index, parsed: ParseQuotaWindow(row.Label)))
+                .OrderBy(x => x.parsed.Group.Equals("gemini", StringComparison.OrdinalIgnoreCase) ? 0 : 1)
+                .ThenBy(x => groupOrder[x.parsed.Group])
+                .ThenBy(x => x.parsed.Window switch { QuotaWindow.FiveHour => 0, QuotaWindow.Weekly => 1, _ => 2 })
+                .ThenBy(x => x.index)
+                .Select(x => x.row)
+                .ToList();
+        }
         return new("Antigravity", rows, timestamp, rows.Count == 0 ? L.T("agyで /usage を開くと残量が届きます") : null);
     }
 }

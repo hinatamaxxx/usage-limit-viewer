@@ -222,7 +222,26 @@ def antigravity():
                 rows[b.get("id")] = {"label": b.get("id"), "remaining": f * 100, "reset": iso_epoch(b.get("reset_time"))}
     if not rows:
         raise RuntimeError("agyの残量応答が空でした")
-    return {"quotas": list(rows.values()), "source": "agy CLI経由"}
+    items = list(rows.values())
+    group_order = {}
+
+    def agy_window(label):
+        low = (label or "").lower()
+        for suffix, rank in (("five_hour", 0), ("five-hour", 0), ("5hr", 0), ("5h", 0),
+                             ("seven_day", 1), ("seven-day", 1), ("weekly", 1), ("7d", 1)):
+            if low == suffix:
+                return "", rank
+            if len(low) > len(suffix) + 1 and low.endswith(suffix) and low[-len(suffix) - 1] in ("-", "_"):
+                return low[:-len(suffix) - 1], rank
+        return low, 2
+
+    for item in items:
+        g, _ = agy_window(item["label"])
+        group_order.setdefault(g, len(group_order))
+    items.sort(key=lambda item: (0 if agy_window(item["label"])[0] == "gemini" else 1,
+                                 group_order[agy_window(item["label"])[0]],
+                                 agy_window(item["label"])[1]))
+    return {"quotas": items, "source": "agy CLI経由"}
 
 
 # ── Claude Code ────────────────────────────────────────────

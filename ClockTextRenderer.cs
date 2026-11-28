@@ -67,10 +67,30 @@ internal static class ClockTextRenderer
     internal static bool FiveHourFirst { get; set; } = true;
     internal static string TaskbarValue(Reading reading)
     {
-        // Services with both a 5-hour and a weekly window (Claude Code, Codex on some plans) show both.
-        var five = reading.Quotas.FirstOrDefault(q => q.Label == "5時間");
-        var week = reading.Quotas.FirstOrDefault(q => q.Label == "週間");
+        // Services with both a 5-hour and a weekly window (Claude Code, Codex on some plans, Antigravity) show both.
+        var (five, week) = MainWindows(reading);
         if (five == null || week == null) return reading.Compact;
         return FiveHourFirst ? $"{five.Remaining:0}%({week.Remaining:0}%)" : $"{week.Remaining:0}%({five.Remaining:0}%)";
+    }
+    private static (Quota? FiveHour, Quota? Weekly) MainWindows(Reading reading)
+    {
+        var exactFive = reading.Quotas.FirstOrDefault(q => q.Label == "5時間");
+        var exactWeek = reading.Quotas.FirstOrDefault(q => q.Label == "週間");
+        if (exactFive != null || exactWeek != null) return (exactFive, exactWeek);
+
+        Quota? firstFive = null, firstWeek = null;
+        foreach (var group in reading.Quotas
+            .Select(q => (Quota: q, Parsed: QuotaParser.ParseQuotaWindow(q.Label)))
+            .Where(x => x.Parsed.Window is QuotaParser.QuotaWindow.FiveHour or QuotaParser.QuotaWindow.Weekly)
+            .GroupBy(x => x.Parsed.Group, StringComparer.OrdinalIgnoreCase)
+            .OrderBy(g => g.Key.Equals("gemini", StringComparison.OrdinalIgnoreCase) ? 0 : 1))
+        {
+            var five = group.FirstOrDefault(x => x.Parsed.Window == QuotaParser.QuotaWindow.FiveHour).Quota;
+            var week = group.FirstOrDefault(x => x.Parsed.Window == QuotaParser.QuotaWindow.Weekly).Quota;
+            if (five != null && week != null) return (five, week);
+            firstFive ??= five;
+            firstWeek ??= week;
+        }
+        return (firstFive, firstWeek);
     }
 }

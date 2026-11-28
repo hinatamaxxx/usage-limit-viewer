@@ -41,7 +41,9 @@ internal static class Verification
             Check(c.Quotas.Count == 3 && c.Quotas[0].Remaining == 77.5 && c.Quotas[1].Label == "週間", "Codex multiple windows and fractional percentage", results);
             using var command = JsonDocument.Parse("""{"status":"SUCCESS","command":{"name":"usage","data":{"groups":[{"buckets":[{"id":"gemini-weekly","remaining_fraction":0.9974,"reset_time":"2026-10-01T00:00:00Z"},{"id":"gemini-5h","remaining_fraction":1}]},{"buckets":[{"id":"3p-weekly","remaining_fraction":0}]}]}}}""");
             var live = QuotaParser.AntigravityCommand(command.RootElement);
-            Check(live.Quotas.Count == 3 && Math.Abs(live.Quotas[0].Remaining - 99.74) < .001 && live.Quotas[2].Remaining == 0, "AGY command groups retain precise quotas", results);
+            Check(live.Quotas.Count == 3 && live.Quotas[0].Label == "gemini-5h" && live.Quotas[0].Remaining == 100 &&
+                live.Quotas[1].Label == "gemini-weekly" && Math.Abs(live.Quotas[1].Remaining - 99.74) < .001 &&
+                live.Quotas[2].Label == "3p-weekly" && live.Quotas[2].Remaining == 0, "AGY command groups retain precise quotas in 5h-then-weekly order", results);
             using var modelReply = JsonDocument.Parse("""{"status":"SUCCESS","response":"","usage":{"total_tokens":12647},"denied_actions":[{"action":"command"}]}""");
             Check(QuotaParser.AgyRanModel(modelReply.RootElement) && !QuotaParser.AgyRanModel(command.RootElement),
                 "agy replies that ran the model are detected", results);
@@ -113,9 +115,15 @@ internal static class Verification
             Check(ClockTextRenderer.TaskbarValue(new Reading("Codex", [new("5時間", 41, null), new("週間", 71, null), new("extra · 5時間", 10, null)], DateTimeOffset.UtcNow)) == "71%(41%)",
                 "Codex with a 5-hour window shows weekly and 5-hour quota", results);
             ClockTextRenderer.FiveHourFirst = true;
+            Check(ClockTextRenderer.TaskbarValue(new Reading("Antigravity", [new("gemini-weekly", 90, null), new("gemini-5h", 50, null), new("3p-weekly", 0, null)], DateTimeOffset.UtcNow)) == "50%(90%)",
+                "Antigravity taskbar shows 5-hour (weekly) regardless of bucket order", results);
+            ClockTextRenderer.FiveHourFirst = false;
+            Check(ClockTextRenderer.TaskbarValue(new Reading("Antigravity", [new("gemini-5h", 50, null), new("gemini-weekly", 90, null)], DateTimeOffset.UtcNow)) == "90%(50%)",
+                "Antigravity taskbar order switches to weekly (5-hour)", results);
+            ClockTextRenderer.FiveHourFirst = true;
             Check(ClockTextRenderer.TaskbarValue(new Reading("Codex", [new("週間", 80, null)], DateTimeOffset.UtcNow)) == "80%" &&
                 ClockTextRenderer.TaskbarValue(new Reading("Claude Code", [new("週間", 71, null)], DateTimeOffset.UtcNow)) == "71%" &&
-                ClockTextRenderer.TaskbarValue(new Reading("Antigravity", [new("gemini-5h", 50, null), new("gemini-weekly", 90, null)], DateTimeOffset.UtcNow)) == "50%",
+                ClockTextRenderer.TaskbarValue(new Reading("Antigravity", [new("gemini-weekly", 90, null)], DateTimeOffset.UtcNow)) == "90%",
                 "Services without both windows keep a single taskbar value", results);
             Check(ClockTextRenderer.TaskbarName("Claude Code") == "Claude" && ClockTextRenderer.TaskbarName("Codex") == "Codex", "Taskbar shortens Claude Code to Claude", results);
             Check(StartupShortcut.IsApprovedByWindows(null) && StartupShortcut.IsApprovedByWindows([2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]) &&
