@@ -18,6 +18,8 @@ internal static class Verification
             Check(display.TaskbarTop == "Claude Code" && display.TaskbarBottom == "Codex", "Selecting the other row swaps providers", results);
             display.SelectTaskbarProvider(false, "Grok", persist: false);
             Check(display.TaskbarTop == "Claude Code" && display.TaskbarBottom == "Grok", "Taskbar row can show Grok", results);
+            display.SelectTaskbarProvider(false, PiGoogleUltraUsage.ProviderName, persist: false);
+            Check(display.TaskbarTop == "Claude Code" && display.TaskbarBottom == PiGoogleUltraUsage.ProviderName, "Taskbar row can show Google AI Ultra", results);
             var noon = new DateTimeOffset(2026, 9, 27, 12, 0, 0, TimeZoneInfo.Local.GetUtcOffset(new DateTime(2026, 9, 27, 12, 0, 0)));
             Check(DetailsForm.FormatReset(noon.AddHours(4).AddMinutes(7), noon) == "今日 16:07 にリセット（あと4時間7分）", "Same-day reset shows today and time left", results);
             Check(DetailsForm.FormatReset(noon.AddHours(21), noon) == "明日 9:00 にリセット（あと21時間0分）", "Next-day reset shows tomorrow", results);
@@ -31,9 +33,10 @@ internal static class Verification
             Check(DetailsForm.FormatReset(noon.AddDays(6).AddHours(6), noon) == "Resets Sat, Oct 3 18:00 (in 6d 6h)", "English reset date", results);
             Check(DetailsForm.FormatReset(noon.AddHours(4).AddMinutes(7), noon) == "Resets today 16:07 (in 4h 7m)", "English same-day reset", results);
             Check(L.F("取得 {age}", ("age", "09/22 03:00:00")) == "Fetched 09/22 03:00:00", "English timestamp", results);
-            Check(L.QuotaLabel("週間") == "Weekly" && L.T("使用状況を開く") == "Open usage" &&
+            Check(L.QuotaLabel("週間") == "Weekly" && L.QuotaLabel("月間") == "Monthly" && L.T("使用状況を開く") == "Open usage" &&
                 L.T("Codexアプリ経由") == "Via Codex app" &&
                 L.T("Grok CLI経由") == "Via Grok CLI" &&
+                L.T("Pi経由") == "Via Pi" &&
                 L.T("ホバーで詳細を開く") == "Open details on hover", "English labels", results);
             L.English = false;
             using var codex = JsonDocument.Parse("""{"rateLimitsByLimitId":{"codex":{"primary":{"usedPercent":22.5,"windowDurationMins":300,"resetsAt":1800000000},"secondary":{"usedPercent":90,"windowDurationMins":10080}},"extra":{"primary":{"usedPercent":15,"windowDurationMins":60}}}}""");
@@ -77,6 +80,31 @@ internal static class Verification
             bool invalidGrok = false;
             try { GrokUsage.Parse(grokMonthly.RootElement, DateTimeOffset.UtcNow); } catch (IOException) { invalidGrok = true; }
             Check(invalidGrok, "Grok non-weekly data is not mislabeled", results);
+            using var piUltraData = JsonDocument.Parse("""{"remainingPercentage":37.6,"resetTime":"2027-01-01T08:00:00Z","modelUsages":[{"modelId":"gemini-4-neon","usedPercentage":34.5},{"modelId":"gemini-4-carbon","usedPercentage":65.5}]}""");
+            var piUltra = PiGoogleUltraUsage.Parse(piUltraData.RootElement, DateTimeOffset.UtcNow);
+            Check(piUltra.Provider == PiGoogleUltraUsage.ProviderName && piUltra.Quotas.Count == 1 &&
+                piUltra.Quotas[0].Label == "月間" && Math.Abs(piUltra.Quotas[0].Remaining - 37.6) < .001 &&
+                piUltra.Quotas[0].Reset?.UtcDateTime == new DateTime(2027, 1, 1, 8, 0, 0) &&
+                piUltra.Detail == "内訳: gemini-4-carbon 65.5% · gemini-4-neon 34.5%" && piUltra.Error == null,
+                "Pi Google AI Ultra monthly allowance and model shares parse cleanly", results);
+            using var piUltraFull = JsonDocument.Parse("""{"remainingPercentage":100,"resetTime":"2027-01-01T08:00:00Z","modelUsages":[{"modelId":"gemini-4-carbon","usedPercentage":100}]}""");
+            var piFull = PiGoogleUltraUsage.Parse(piUltraFull.RootElement, DateTimeOffset.UtcNow);
+            Check(piFull.Quotas.Count == 1 && piFull.Quotas[0].Remaining == 100 && piFull.Detail == null,
+                "Pi Google AI Ultra hides model shares when unused", results);
+            using var piUltraZero = JsonDocument.Parse("""{"remainingPercentage":0,"resetTime":"2027-01-01T08:00:00Z"}""");
+            var piZero = PiGoogleUltraUsage.Parse(piUltraZero.RootElement, DateTimeOffset.UtcNow);
+            Check(piZero.Quotas.Count == 1 && piZero.Quotas[0].Remaining == 0 && piZero.Error == null,
+                "Pi Google AI Ultra explicit zero remaining is kept", results);
+            using var piUltraMissing = JsonDocument.Parse("""{"resetTime":"2027-01-01T08:00:00Z"}""");
+            Check(PiGoogleUltraUsage.Parse(piUltraMissing.RootElement, DateTimeOffset.UtcNow).Quotas.Count == 0,
+                "Missing Pi Google AI Ultra percentage never becomes zero", results);
+            Check(PiGoogleUltraUsage.ParseToken("""{"google-ai-ultra":{"type":"oauth","access":"tok","refresh":"ref","expires":2000}}""") is { Access: "tok", Refresh: "ref" } piTok &&
+                piTok.Expires == DateTimeOffset.FromUnixTimeMilliseconds(2000),
+                "Pi Google AI Ultra OAuth token is read from auth.json", results);
+            Check(PiGoogleUltraUsage.ParseToken("""{"google-ai-ultra":{"type":"api_key","access":"tok"}}""") == null &&
+                PiGoogleUltraUsage.ParseToken("not json") == null &&
+                PiGoogleUltraUsage.ParseToken("""{"other":{}}""") == null,
+                "Non-OAuth or invalid Pi auth entries are ignored", results);
             var area = new Rectangle(0, 0, 1920, 1040);
             var anchor = new Rectangle(1700, 1045, 24, 24);
             var compact = TrayPresentation.Above(anchor, new Size(344, 54), area);
@@ -125,7 +153,8 @@ internal static class Verification
                 ClockTextRenderer.TaskbarValue(new Reading("Claude Code", [new("週間", 71, null)], DateTimeOffset.UtcNow)) == "71%" &&
                 ClockTextRenderer.TaskbarValue(new Reading("Antigravity", [new("gemini-weekly", 90, null)], DateTimeOffset.UtcNow)) == "90%",
                 "Services without both windows keep a single taskbar value", results);
-            Check(ClockTextRenderer.TaskbarName("Claude Code") == "Claude" && ClockTextRenderer.TaskbarName("Codex") == "Codex", "Taskbar shortens Claude Code to Claude", results);
+            Check(ClockTextRenderer.TaskbarName("Claude Code") == "Claude" && ClockTextRenderer.TaskbarName("Codex") == "Codex" &&
+                ClockTextRenderer.TaskbarName(PiGoogleUltraUsage.ProviderName) == "AI Ultra", "Taskbar shortens long provider names", results);
             Check(StartupShortcut.IsApprovedByWindows(null) && StartupShortcut.IsApprovedByWindows([2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]) &&
                 StartupShortcut.IsApprovedByWindows([6]) && !StartupShortcut.IsApprovedByWindows([3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]) &&
                 !StartupShortcut.IsApprovedByWindows([1]), "Windows startup switch is read from StartupApproved", results);

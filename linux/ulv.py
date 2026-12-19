@@ -35,6 +35,7 @@ STATE = os.path.join(DATA, "state.json")
 PIDFILE = os.path.join(DATA, "daemon.pid")
 LOCKFILE = os.path.join(DATA, "daemon.lock")
 CLAUDE_CACHE = os.path.join(DATA, "claude-usage-cache.json")
+PI_ULTRA_CACHE = os.path.join(DATA, "pi-google-ultra-cache.json")
 # What Claude Code passed to its status line (rate_limits), so no API call is needed while Claude Code is in use.
 SNAPSHOT = os.path.join(DATA, "claude-code-usage.json")
 SNAPSHOT_FRESH = 300        # status line numbers that changed within this are used as is, without asking the API
@@ -42,9 +43,9 @@ SNAPSHOT_USABLE = 600       # an older one still stands in while the API is refu
 # Display settings (card order, "5-hour%(weekly%)" or the reverse); the taskbar part reads them with the state.
 SETTINGS = os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.join(HOME, ".config"), "usage-limit-viewer", "settings.json")
 SETTING_KEYS = {"order": list, "fiveHourFirst": bool}
-PROVIDERS = ["Codex", "Antigravity", "Claude Code", "Grok"]
-# Codex and Claude every minute; agy and grok start a CLI, so every 3 minutes.
-INTERVALS = {"Codex": 60, "Claude Code": 60, "Antigravity": 180, "Grok": 180}
+PROVIDERS = ["Codex", "Antigravity", "Claude Code", "Grok", "Google AI Ultra"]
+# Codex and Claude every minute; Pi Google AI Ultra every 2 minutes; agy and grok start a CLI, so every 3 minutes.
+INTERVALS = {"Codex": 60, "Claude Code": 60, "Google AI Ultra": 120, "Antigravity": 180, "Grok": 180}
 
 
 class LoginRequired(Exception):
@@ -464,16 +465,133 @@ def grok():
     return {"quotas": [{"label": "週間", "remaining": clamp(100 - used), "reset": reset}], "source": "Grok CLI経由"}
 
 
-READERS = {"Codex": codex, "Antigravity": antigravity, "Claude Code": claude, "Grok": grok}
+# ── Pi (Google AI Ultra) ───────────────────────────────────
+
+PI_ULTRA_URL = "https://generativelanguage.googleapis.com/v1alpha:getUsagePerUserQuota"
+PI_ULTRA_INTERVAL = 120
+pi_ultra_retry_after = 0.0
+
+
+def pi_auth_path():
+    agent_dir = (os.environ.get("PI_CODING_AGENT_DIR") or "").strip()
+    return os.path.join(agent_dir or os.path.join(HOME, ".pi", "agent"), "auth.json")
+
+
+def read_pi_ultra_token():
+    try:
+        with open(pi_auth_path()) as f:
+            d = json.load(f)
+        oauth = d.get("google-ai-ultra")
+        if not isinstance(oauth, dict):
+            return None
+        if isinstance(oauth.get("type"), str) and oauth.get("type") != "oauth":
+            return None
+        access = oauth.get("access")
+        if not isinstance(access, str):
+            return None
+        expires = oauth.get("expires")
+        refresh = oauth.get("refresh") if isinstance(oauth.get("refresh"), str) else None
+        return {"access": access, "refresh": refresh, "expires": expires / 1000 if isinstance(expires, (int, float)) else float("inf")}
+    except (OSError, ValueError, AttributeError):
+        return None
+
+
+def pi_ultra_parse(usage):
+    if not isinstance(usage, dict):
+        return [], None
+    rem = usage.get("remainingPercentage")
+    if isinstance(rem, bool) or not isinstance(rem, (int, float)):
+        return [], None
+    remaining = clamp(float(rem))
+    reset = iso_epoch(usage.get("resetTime"))
+    detail = None
+    if remaining < 100 and isinstance(usage.get("modelUsages"), list):
+        shares = []
+        for item in usage["modelUsages"]:
+            if not isinstance(item, dict):
+                continue
+            model = item.get("modelId")
+            used = item.get("usedPercentage")
+            if isinstance(model, str) and model.strip() and not isinstance(used, bool) and isinstance(used, (int, float)):
+                v = clamp(float(used))
+                if v > 0:
+                    shares.append((model.strip(), v))
+        if shares:
+            shares.sort(key=lambda pair: -pair[1])
+            detail = "内訳: " + " · ".join(f"{m} {v:g}%" for m, v in shares)
+    return [{"label": "月間", "remaining": remaining, "reset": reset}], detail
+
+
+def pi_ultra_usage(access):
+    req = urllib.request.Request(PI_ULTRA_URL, headers={
+        "Authorization": f"Bearer {access}", "Accept": "application/json", "User-Agent": f"UsageLimitViewer/{VERSION}",
+    })
+    try:
+        with urllib.request.urlopen(req, timeout=15) as r:
+            return r.status, r.read().decode(), r.headers
+    except urllib.error.HTTPError as e:
+        return e.code, "", e.headers
+
+
+def pi_google_ultra(force=False):
+    global pi_ultra_retry_after
+    try:
+        with open(PI_ULTRA_CACHE) as f:
+            cache = json.load(f)
+        if now() - cache["captured_at"] < (15 if force else PI_ULTRA_INTERVAL):
+            rows, detail = pi_ultra_parse(cache["usage"])
+            if rows:
+                return {"quotas": rows, "source": "Pi経由", "updated": cache["captured_at"], "detail": detail}
+    except (OSError, ValueError, KeyError, TypeError):
+        pass
+    if now() < pi_ultra_retry_after:
+        raise RuntimeError("Google AI Ultra の使用状況の取得を一時的に控えています")
+    token = read_pi_ultra_token()
+    if not token:
+        raise RuntimeError("Pi の Google AI Ultra が未ログインです")
+    if not token["access"]:
+        raise RuntimeError("Pi で再ログインしてください（/login google-ai-ultra）")
+    if token["expires"] <= now():
+        if not token["refresh"]:
+            raise RuntimeError("Pi で再ログインしてください（/login google-ai-ultra）")
+        raise RuntimeError("Pi を使うと更新を再開します")
+    status, data, headers = pi_ultra_usage(token["access"])
+    if status == 401:
+        latest = read_pi_ultra_token()
+        if latest and latest["access"] and latest["access"] != token["access"]:
+            status, data, headers = pi_ultra_usage(latest["access"])
+    if status == 429:
+        try:
+            told = float(headers.get("Retry-After") or 0)
+        except ValueError:
+            told = 0
+        pi_ultra_retry_after = now() + max(told, 120.0)
+        raise RuntimeError("Google AI Ultra の使用状況の取得を一時的に控えています")
+    if status in (401, 403):
+        raise RuntimeError("Pi で再ログインしてください（/login google-ai-ultra）")
+    if status != 200:
+        raise RuntimeError("Google AI Ultra の使用状況を取得できません")
+    usage = json.loads(data)
+    rows, detail = pi_ultra_parse(usage)
+    if not rows:
+        raise RuntimeError("Google AI Ultra の残量は利用できません")
+    os.makedirs(DATA, exist_ok=True)
+    with open(PI_ULTRA_CACHE, "w") as f:
+        json.dump({"captured_at": now(), "usage": usage}, f)
+    return {"quotas": rows, "source": "Pi経由", "detail": detail}
+
+
+READERS = {"Codex": codex, "Antigravity": antigravity, "Claude Code": claude, "Grok": grok, "Google AI Ultra": pi_google_ultra}
 INSTALLED = {"Codex": lambda: bool(find_codex()[0]), "Claude Code": lambda: os.path.exists(CREDENTIALS) or bool(which("claude")),
-             "Antigravity": lambda: bool(which("agy")), "Grok": lambda: bool(which("grok", [os.path.join(HOME, ".grok", "bin", "grok")]))}
+             "Antigravity": lambda: bool(which("agy")), "Grok": lambda: bool(which("grok", [os.path.join(HOME, ".grok", "bin", "grok")])),
+             "Google AI Ultra": lambda: read_pi_ultra_token() is not None}
 
 
 def read_one(name, force=False):
     """One service's reading. On failure the last values stay (the widget grays them) with the reason."""
     try:
-        r = READERS[name](force) if name == "Claude Code" else READERS[name]()
-        return {"quotas": r["quotas"], "updated": r.get("updated", now()), "source": r["source"], "error": None, "needsLogin": False}
+        r = READERS[name](force) if name in ("Claude Code", "Google AI Ultra") else READERS[name]()
+        return {"quotas": r["quotas"], "updated": r.get("updated", now()), "source": r["source"], "detail": r.get("detail"), "error": None, "needsLogin": False}
     except LoginRequired:
         return {"error": "Claude Code のログインが切れています", "needsLogin": True}
     except Exception as e:  # noqa: BLE001 — one service failing never stops the others
@@ -575,7 +693,8 @@ def daemon():
 
 
 READERS_MISSING = {"Codex": "Codexをインストールしてログインしてください", "Antigravity": "agyが見つかりません",
-                   "Claude Code": "Claude Code CLIをインストールしてログインしてください", "Grok": "Grok CLIが見つかりません"}
+                   "Claude Code": "Claude Code CLIをインストールしてログインしてください", "Grok": "Grok CLIが見つかりません",
+                   "Google AI Ultra": "Pi の Google AI Ultra が未ログインです"}
 
 
 def load_settings():

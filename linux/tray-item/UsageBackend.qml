@@ -7,7 +7,7 @@ Item {
     id: be
 
     readonly property string script: "\"$HOME/.local/lib/usage-limit-viewer/ulv.py\""
-    readonly property var names: ["Codex", "Antigravity", "Claude Code", "Grok"]
+    readonly property var names: ["Codex", "Antigravity", "Claude Code", "Grok", "Google AI Ultra"]
     property var providers: ({})
     property bool refreshing: false
     property bool available: false          // ulv.py が入っていて、state.json がある
@@ -97,7 +97,7 @@ Item {
     function pct(v) { return (Math.round(v * 10) / 10) + "%" }
     // 取得できなくなった・10 分より古い値は灰色
     function stale(r) { return !!r.error || !r.updated || Date.now() / 1000 - r.updated > 600 }
-    function shortName(n) { return n === "Claude Code" ? "Claude" : n }
+    function shortName(n) { return n === "Claude Code" ? "Claude" : n === "Google AI Ultra" ? "AI Ultra" : n }
     function resetText(t) {
         const d = new Date(t * 1000)
         return "リセット " + (d.getMonth() + 1) + "月" + d.getDate() + "日(" + "日月火水木金土"[d.getDay()] + ") "

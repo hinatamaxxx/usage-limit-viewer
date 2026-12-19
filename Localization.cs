@@ -18,7 +18,7 @@ internal static class L
         foreach (var (name, value) in values) result = result.Replace("{" + name + "}", Convert.ToString(value, System.Globalization.CultureInfo.InvariantCulture));
         return result;
     }
-    internal static string QuotaLabel(string label) => English ? label.Replace("週間", T("週間")).Replace("5時間", T("5時間")).Replace("時間", " hours") : label;
+    internal static string QuotaLabel(string label) => English ? label.Replace("月間", T("月間")).Replace("週間", T("週間")).Replace("5時間", T("5時間")).Replace("時間", " hours") : label;
 }
 
 internal static class TooltipText

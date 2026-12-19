@@ -267,6 +267,16 @@ FlyoutWindow {
                             }
 
                             FText {
+                                visible: slot.open && !!slot.r.detail
+                                x: 16; width: body.width - 32
+                                text: slot.r.detail || ""
+                                wrapMode: Text.WordWrap
+                                elide: Text.ElideNone
+                                font.pixelSize: Fluent.caption
+                                color: win.usage.stale(slot.r) ? Fluent.textTertiary : Fluent.textSecondary
+                            }
+
+                            FText {
                                 visible: slot.open && !!slot.r.updated
                                 x: 16
                                 text: slot.r.updated ? win.usage.updatedText(slot.r.updated) : ""

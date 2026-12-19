@@ -62,8 +62,13 @@ internal static class ClockTextRenderer
             font.Size * font.FontFamily.GetLineSpacing(font.Style) / font.FontFamily.GetEmHeight(font.Style);
     }
 
-    // "Claude Code" leaves too little room for "80%(20%)" in the four-slot widget.
-    internal static string TaskbarName(string provider) => provider == "Claude Code" ? "Claude" : provider;
+    // "Claude Code" and "Google AI Ultra" leave too little room for values in the four-slot widget.
+    internal static string TaskbarName(string provider) => provider switch
+    {
+        "Claude Code" => "Claude",
+        PiGoogleUltraUsage.ProviderName => "AI Ultra",
+        _ => provider,
+    };
     internal static bool FiveHourFirst { get; set; } = true;
     internal static string TaskbarValue(Reading reading)
     {

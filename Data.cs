@@ -4,7 +4,7 @@ namespace UsageLimitViewer;
 
 internal record Quota(string Label, double Remaining, DateTimeOffset? Reset);
 // NeedsLogin: the service refused the saved sign-in; the app offers to open its sign-in.
-internal record Reading(string Provider, List<Quota> Quotas, DateTimeOffset? Updated, string? Error = null, string? Source = null, bool NeedsLogin = false)
+internal record Reading(string Provider, List<Quota> Quotas, DateTimeOffset? Updated, string? Error = null, string? Source = null, bool NeedsLogin = false, string? Detail = null)
 {
     public bool Stale => Error != null || Updated == null || DateTimeOffset.UtcNow - Updated > TimeSpan.FromMinutes(10);
     public string Compact => Quotas.Count == 0 ? "—" : $"{Quotas.Min(q => q.Remaining):0.#}%";
@@ -39,7 +39,7 @@ internal sealed class Preferences
         }
         catch { return new(); }
     }
-    public static bool KnownProvider(string? provider) => provider is "Codex" or "Antigravity" or "Claude Code" or "Grok";
+    public static bool KnownProvider(string? provider) => provider is "Codex" or "Antigravity" or "Claude Code" or "Grok" or PiGoogleUltraUsage.ProviderName;
     public void SelectTaskbarProvider(bool top, string provider, bool persist = true)
     {
         if (!KnownProvider(provider)) return;

@@ -29,8 +29,11 @@ internal static class Program
             Reading cl;
             try { cl = ClaudeUsageApi.ReadLive(CancellationToken.None).GetAwaiter().GetResult(); }
             catch (Exception e) { cl = new("Claude Code", [], null, e.Message); }
+            Reading pi;
+            try { pi = PiGoogleUltraUsage.ReadLive(CancellationToken.None, force: true).GetAwaiter().GetResult(); }
+            catch (Exception e) { pi = new(PiGoogleUltraUsage.ProviderName, [], null, e.Message); }
             Directory.CreateDirectory(Preferences.Folder);
-            File.WriteAllText(Path.Combine(Preferences.Folder, "diagnostics.json"), JsonSerializer.Serialize(new { codex = c, antigravity = a, claudeCode = cl, claudeCodeStatusLine = ClaudeCodeUsage.ReadSnapshot(), grok = g }, new JsonSerializerOptions { WriteIndented = true }));
+            File.WriteAllText(Path.Combine(Preferences.Folder, "diagnostics.json"), JsonSerializer.Serialize(new { codex = c, antigravity = a, claudeCode = cl, claudeCodeStatusLine = ClaudeCodeUsage.ReadSnapshot(), grok = g, piGoogleAiUltra = pi }, new JsonSerializerOptions { WriteIndented = true }));
             return c.Quotas.Count > 0 ? 0 : 1;
         }
         L.English = args.Contains("--english") || (!args.Contains("--japanese") && Preferences.Load().Language == "en");
@@ -100,6 +103,7 @@ internal sealed class TrayApplicationContext : ApplicationContext
     private Reading codex = new("Codex", [], null), agy = new("Antigravity", [], null);
     private Reading? claude = ClaudeUsageApi.LoadCache();
     private Reading grok = new("Grok", [], null);
+    private Reading? piUltra = PiGoogleUltraUsage.LoadCache();
     private Reading shownTop = new("Codex", [], null), shownBottom = new("Antigravity", [], null);
     private readonly UpdateState updateState = Updater.LoadState();
     private ReleaseInfo? available;          // A newer release found while automatic updates are off.
@@ -344,13 +348,14 @@ internal sealed class TrayApplicationContext : ApplicationContext
         var agyTask = RefreshAntigravity(force);
         var grokTask = RefreshGrok(force);
         var claudeTask = RefreshClaude(force);
+        var piUltraTask = RefreshPiUltra(force);
         try { codex = await Providers.Codex(stop.Token); }
         catch (OperationCanceledException) { codex = codex with { Error = L.T("接続がタイムアウトしました") }; }
         catch (Exception e) { codex = codex with { Error = e.Message }; }
         finally
         {
             // Always clear busy, or one unexpected provider error would stop every later refresh.
-            try { await Task.WhenAll(agyTask, grokTask, claudeTask); }
+            try { await Task.WhenAll(agyTask, grokTask, claudeTask, piUltraTask); }
             catch (Exception) { }
             finally
             {
@@ -419,6 +424,23 @@ internal sealed class TrayApplicationContext : ApplicationContext
         catch (OperationCanceledException) { grok = grok with { Error = L.T("取得がタイムアウトしました") }; }
         catch (Exception e) { grok = grok with { Error = e.Message }; }
     }
+    private async Task RefreshPiUltra(bool force)
+    {
+        try
+        {
+            piUltra = await PiGoogleUltraUsage.ReadLive(stop.Token, force);
+            return;
+        }
+        catch (Exception e)
+        {
+            var message = e is OperationCanceledException ? L.T("取得がタイムアウトしました")
+                : e is IOException or HttpRequestException ? e.Message : L.T("Google AI Ultra の使用状況を取得できません");
+            if (piUltra is { Quotas.Count: > 0 } && message != PiGoogleUltraUsage.NotFoundMessage)
+                piUltra = piUltra with { Error = message };
+            else
+                piUltra = new Reading(PiGoogleUltraUsage.ProviderName, [], null, message);
+        }
+    }
     private void Apply()
     {
         if (closing) return;
@@ -428,9 +450,13 @@ internal sealed class TrayApplicationContext : ApplicationContext
         // Show Grok whenever its CLI is installed, so a failed fetch explains itself instead of hiding the card.
         Reading? displayedGrok = grok.Quotas.Count > 0 || prefs.TaskbarTop == "Grok" || prefs.TaskbarBottom == "Grok" ||
             (grok.Error != null && grok.Error != L.T("Grok CLIが見つかりません")) ? grok : null;
-        form.UpdateReadings(codex, agy, displayedClaude, displayedGrok, busy);
-        var top = ForTaskbar(prefs.TaskbarTop, displayedClaude);
-        var bottom = ForTaskbar(prefs.TaskbarBottom, displayedClaude);
+        // Show Google AI Ultra whenever Pi has a Google AI Ultra login or it is pinned to the taskbar.
+        Reading? displayedPiUltra = piUltra != null && (piUltra.Quotas.Count > 0 ||
+            prefs.TaskbarTop == PiGoogleUltraUsage.ProviderName || prefs.TaskbarBottom == PiGoogleUltraUsage.ProviderName ||
+            (piUltra.Error != null && piUltra.Error != PiGoogleUltraUsage.NotFoundMessage)) ? piUltra : null;
+        form.UpdateReadings(codex, agy, displayedClaude, displayedGrok, displayedPiUltra, busy);
+        var top = ForTaskbar(prefs.TaskbarTop, displayedClaude, displayedPiUltra);
+        var bottom = ForTaskbar(prefs.TaskbarBottom, displayedClaude, displayedPiUltra);
         widget.UpdateReadings(top, bottom);
         form.PositionAtTray();
         shownTop = top; shownBottom = bottom;
@@ -438,11 +464,12 @@ internal sealed class TrayApplicationContext : ApplicationContext
         tray.Text = TooltipText.For(TooltipText.Title, TooltipText.Status(top), extra);
         agyTray.Text = TooltipText.For(TooltipText.Title, TooltipText.Status(bottom), extra);
     }
-    private Reading ForTaskbar(string provider, Reading? displayedClaude) => provider switch
+    private Reading ForTaskbar(string provider, Reading? displayedClaude, Reading? displayedPiUltra) => provider switch
     {
         "Antigravity" => agy,
         "Claude Code" => displayedClaude ?? ClaudeCodeUsage.Waiting,
         "Grok" => grok,
+        PiGoogleUltraUsage.ProviderName => displayedPiUltra ?? new Reading(PiGoogleUltraUsage.ProviderName, [], null, PiGoogleUltraUsage.NotFoundMessage),
         _ => codex
     };
     private void OnSessionSwitch(object? sender, Microsoft.Win32.SessionSwitchEventArgs e)

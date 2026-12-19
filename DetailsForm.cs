@@ -24,7 +24,7 @@ internal sealed class DetailsForm : Form
     private double fadeFrom, fadeTo;
     private bool openedFromHover, expanded, refreshing;
     private Reading codex = new("Codex", [], null), agy = new("Antigravity", [], null);
-    private Reading? claude, grok;
+    private Reading? claude, grok, piUltra;
     // Folded services the reader opened; cleared each time the popup opens so they start folded again.
     private readonly HashSet<string> openedProviders = [];
     private List<Card> cards = [];
@@ -98,9 +98,11 @@ internal sealed class DetailsForm : Form
         Location = TrayPresentation.Above(anchor, Size, area);
     }
     internal void SetPinned(bool value) { prefs.Pinned = value; prefs.Save(); Invalidate(); }
-    internal void UpdateReadings(Reading c, Reading a, Reading? cl, Reading? gr, bool busy)
+    internal void UpdateReadings(Reading c, Reading a, Reading? cl, Reading? gr, bool busy) =>
+        UpdateReadings(c, a, cl, gr, null, busy);
+    internal void UpdateReadings(Reading c, Reading a, Reading? cl, Reading? gr, Reading? pi, bool busy)
     {
-        codex = c; agy = a; claude = cl; grok = gr; refreshing = busy;
+        codex = c; agy = a; claude = cl; grok = gr; piUltra = pi; refreshing = busy;
         if (dragging == null) Relayout();
         Invalidate();
     }
@@ -155,10 +157,19 @@ internal sealed class DetailsForm : Form
             .ThenBy(r => order.IndexOf(r.Provider) is var i && i >= 0 ? i : order.Count + present.IndexOf(r));
     }
 
+    private int DetailHeight(Reading reading)
+    {
+        if (string.IsNullOrEmpty(reading.Detail) || reading.Quotas.Count == 0) return 0;
+        int width = S(LogicalWidth) - 2 * S(Pad) - 2 * S(CardPad);
+        using var small = UiFont(11);
+        var measured = TextRenderer.MeasureText(reading.Detail, small, new Size(width, int.MaxValue), TextFormatFlags.WordBreak | TextFormatFlags.NoPadding);
+        return Math.Min(Math.Max(measured.Height, S(15)), S(36)) + S(4);
+    }
+
     private int CardHeight(Reading reading, bool folded)
     {
         if (folded) return S(FoldedHeight);
-        int rows = reading.Quotas.Count == 0 ? S(34) : reading.Quotas.Count * S(RowHeight) + S(FooterLine);
+        int rows = reading.Quotas.Count == 0 ? S(34) : reading.Quotas.Count * S(RowHeight) + DetailHeight(reading) + S(FooterLine);
         if (reading.NeedsLogin && reading.Quotas.Count > 0) rows += S(LoginRow);
         return S(CardPad) + S(TitleHeight) + S(6) + rows + S(CardPad) - S(2);
     }
@@ -171,7 +182,7 @@ internal sealed class DetailsForm : Form
             ClientSize = new Size(S(LogicalWidth), S(HeaderHeight));
             return;
         }
-        var ordered = OrderedReadings(prefs, codex, agy, claude, grok).ToList();
+        var ordered = OrderedReadings(prefs, codex, agy, claude, grok, piUltra).ToList();
         cards = ordered.Select(r =>
         {
             // A card that needs signing in stays open so its Sign in button is in view.
@@ -378,6 +389,13 @@ internal sealed class DetailsForm : Form
             TextRenderer.DrawText(g, when, small, new Rectangle(x, y + S(25), width - leftWidth - S(6), S(15)), Muted,
                 TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding | TextFormatFlags.EndEllipsis);
             y += S(RowHeight);
+        }
+        int detailH = DetailHeight(reading);
+        if (detailH > 0)
+        {
+            TextRenderer.DrawText(g, reading.Detail!, small, new Rectangle(x, y, width, detailH - S(4)), reading.Stale ? Faint : Muted,
+                TextFormatFlags.WordBreak | TextFormatFlags.NoPadding | TextFormatFlags.TextBoxControl);
+            y += detailH;
         }
         var age = reading.Updated?.ToLocalTime().ToString("MM/dd HH:mm:ss") ?? "—";
         TextRenderer.DrawText(g, L.F("取得 {age}", ("age", age)) + (reading.Error == null || reading.NeedsLogin ? "" : L.T(" · 更新できません")), small,
