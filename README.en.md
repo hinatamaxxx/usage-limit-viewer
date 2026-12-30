@@ -98,10 +98,6 @@ Uninstall **Usage Limit Viewer** from Windows **Settings → Apps → Installed 
 
 Add `--keep-settings` to preserve settings and cached data. If you previously enabled the v2 Claude Code status line bridge, `%LOCALAPPDATA%\UsageLimitViewer\ClaudeCodeStatusLine.ps1` and the `statusLine` entry in `~/.claude/settings.json` are preserved and can be removed manually if no longer needed.
 
-## Linux (KDE Plasma 6)
-
-See [linux/README.md](linux/README.md) (Japanese) for the KDE Plasma 6 companion, which operates independently from Windows v3 by querying each CLI / API directly.
-
 ## Notes
 
 - Unofficial, unsigned personal open-source project for Windows 10 / 11, unaffiliated with T3 Code (Ping Labs / T3 Tools) or any AI provider.

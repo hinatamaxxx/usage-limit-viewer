@@ -100,10 +100,6 @@ Windows の **「設定」→「アプリ」→「インストールされてい
 
 設定とキャッシュを残したい場合は `--keep-settings` を付けます。なお v2 で Claude Code の status line 連携を有効にしていた場合、`%LOCALAPPDATA%\UsageLimitViewer\ClaudeCodeStatusLine.ps1` と `~/.claude/settings.json` の `statusLine` 設定は残るため、不要であれば手動で削除してください。
 
-## Linux（KDE Plasma 6）
-
-KDE Plasma 6 向けのコンパニオンは [linux/README.md](linux/README.md) を参照してください（Linux 版は Windows 版 v3 とは独立しており、各 CLI / API から直接残量を取得します）。
-
 ## 注意事項
 
 - Windows 10 / 11 向けの非公式・未署名の個人開発オープンソースソフトです。T3 Code（Ping Labs / T3 Tools）や各 AI プロバイダとは一切関係ありません。

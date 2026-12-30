@@ -7,8 +7,6 @@
 - UAC・パスワード・ログイン画面の操作は利用者本人に任せる（このアプリの導入では UAC は出ません）。
 - 各 AI プロバイダへのログインは利用者本人に T3 Code 上で実行してもらう。ログイン情報・トークン・メールアドレスをチャット・ファイル・リポジトリに書き出さない。
 
-Linux（KDE Plasma）の場合は [linux/README.md](linux/README.md) に従う。
-
 ## 1. 前提の確認
 
 - Windows 10 / 11 であること（`[Environment]::OSVersion`）。.NET Framework 4.8 は標準搭載のため追加インストール不要。
