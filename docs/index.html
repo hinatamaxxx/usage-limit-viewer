@@ -1,0 +1,1086 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>Usage Limit Viewer — T3 Code 連携 AI 利用枠タスクバー表示</title>
+  <meta name="description" content="T3 Code でログインしている AI サービス（Codex / Claude / Antigravity / Grok Build / Pi）の残り利用枠を、Windows 11 タスクバーに 2 行で常時表示する無料 OSS。">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="Usage Limit Viewer — AI の残り利用枠を、タスクバーに。">
+  <meta property="og:description" content="T3 Code でログイン済みのプロバイダ残量を、時計と同じ感覚で Windows 11 タスクバーに 2 行常時表示。枠消費なし・単一 EXE 1.4 MB。">
+  <meta property="og:url" content="https://hinatamaxxx.github.io/usage-limit-viewer/">
+  <meta property="og:image" content="https://hinatamaxxx.github.io/usage-limit-viewer/taskbar.jpg">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="icon" type="image/png" href="icon.png">
+  <style>
+    :root {
+      --bg-light: #f5f6f8;
+      --bg-dark: #15171a;
+      --surface-light: #ffffff;
+      --surface-dark: #202226;
+      --surface-subtle-light: #eceff4;
+      --surface-subtle-dark: #272a30;
+      --ink-light: #181b20;
+      --ink-dark: #f2f4f8;
+      --muted-light: #525a66;
+      --muted-dark: #a6aeb9;
+      --border-light: rgba(24, 27, 32, 0.11);
+      --border-dark: rgba(242, 244, 248, 0.12);
+      --accent-light: #0067c0;
+      --accent-dark: #4cc2ff;
+      --accent-ink-light: #ffffff;
+      --accent-ink-dark: #071926;
+      --accent-soft-light: rgba(0, 103, 192, 0.09);
+      --accent-soft-dark: rgba(76, 194, 255, 0.13);
+      --header-bg-light: rgba(245, 246, 248, 0.86);
+      --header-bg-dark: rgba(21, 23, 26, 0.86);
+      --code-bg-light: #1c1f24;
+      --code-bg-dark: #0e1013;
+      --code-ink: #edf2f7;
+
+      --bg: var(--bg-light);
+      --surface: var(--surface-light);
+      --surface-subtle: var(--surface-subtle-light);
+      --ink: var(--ink-light);
+      --muted: var(--muted-light);
+      --border: var(--border-light);
+      --accent: var(--accent-light);
+      --accent-ink: var(--accent-ink-light);
+      --accent-soft: var(--accent-soft-light);
+      --header-bg: var(--header-bg-light);
+      --code-bg: var(--code-bg-light);
+
+      --font-sans: "Segoe UI Variable Display", "Segoe UI", "Yu Gothic UI", "Meiryo", system-ui, -apple-system, sans-serif;
+      --font-mono: "Cascadia Code", "Cascadia Mono", Consolas, ui-monospace, monospace;
+
+      /* 3-size body scale below the hero */
+      --text-h2: clamp(1.45rem, 2.2vw, 1.85rem);
+      --text-body: 1rem;
+      --text-sm: 0.875rem;
+
+      --radius-sm: 8px;
+      --radius-md: 14px;
+      --radius-lg: 20px;
+      --max-w: 1080px;
+      --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+
+      color-scheme: light dark;
+      accent-color: var(--accent);
+    }
+
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: var(--bg-dark);
+        --surface: var(--surface-dark);
+        --surface-subtle: var(--surface-subtle-dark);
+        --ink: var(--ink-dark);
+        --muted: var(--muted-dark);
+        --border: var(--border-dark);
+        --accent: var(--accent-dark);
+        --accent-ink: var(--accent-ink-dark);
+        --accent-soft: var(--accent-soft-dark);
+        --header-bg: var(--header-bg-dark);
+        --code-bg: var(--code-bg-dark);
+      }
+    }
+
+    @supports (color: light-dark(white, black)) {
+      :root {
+        --bg: light-dark(var(--bg-light), var(--bg-dark));
+        --surface: light-dark(var(--surface-light), var(--surface-dark));
+        --surface-subtle: light-dark(var(--surface-subtle-light), var(--surface-subtle-dark));
+        --ink: light-dark(var(--ink-light), var(--ink-dark));
+        --muted: light-dark(var(--muted-light), var(--muted-dark));
+        --border: light-dark(var(--border-light), var(--border-dark));
+        --accent: light-dark(var(--accent-light), var(--accent-dark));
+        --accent-ink: light-dark(var(--accent-ink-light), var(--accent-ink-dark));
+        --accent-soft: light-dark(var(--accent-soft-light), var(--accent-soft-dark));
+        --header-bg: light-dark(var(--header-bg-light), var(--header-bg-dark));
+        --code-bg: light-dark(var(--code-bg-light), var(--code-bg-dark));
+      }
+    }
+
+    *, *::before, *::after { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      font-family: var(--font-sans);
+      font-size: var(--text-body);
+      line-height: 1.75;
+      color: var(--ink);
+      background:
+        radial-gradient(920px 460px at 50% -100px, var(--accent-soft), transparent 72%),
+        var(--bg);
+      -webkit-font-smoothing: antialiased;
+      font-variant-numeric: tabular-nums;
+    }
+
+    img { display: block; max-width: 100%; height: auto; }
+    a { color: var(--accent); text-decoration: none; }
+    a:hover { text-decoration: underline; text-underline-offset: 3px; }
+    :focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; border-radius: 4px; }
+
+    h1, h2, h3 {
+      margin: 0;
+      letter-spacing: -0.025em;
+      text-wrap: balance;
+      color: var(--ink);
+    }
+    p, li { text-wrap: pretty; }
+
+    .container {
+      width: min(100% - 2.5rem, var(--max-w));
+      margin-inline: auto;
+    }
+
+    /* Sticky single-line header */
+    .site-header {
+      position: sticky;
+      top: 0;
+      z-index: 20;
+      background: transparent;
+      border-bottom: 1px solid transparent;
+      transition: background-color 180ms var(--ease-out), border-color 180ms var(--ease-out), backdrop-filter 180ms var(--ease-out);
+    }
+    .site-header.scrolled {
+      background: var(--header-bg);
+      border-bottom-color: var(--border);
+      backdrop-filter: blur(14px);
+    }
+    .header-inner {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 1rem;
+      min-height: 64px;
+    }
+    .brand {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.65rem;
+      color: var(--ink);
+      font-weight: 700;
+      font-size: 1.125rem;
+      letter-spacing: -0.02em;
+      white-space: nowrap;
+    }
+    .brand:hover { text-decoration: none; }
+    .brand img { width: 28px; height: 28px; border-radius: 6px; }
+
+    .nav-group {
+      display: flex;
+      align-items: center;
+      gap: 1.25rem;
+    }
+    .nav-links {
+      display: flex;
+      align-items: center;
+      gap: 1.25rem;
+      font-size: var(--text-sm);
+    }
+    .nav-links a { color: var(--muted); font-weight: 500; white-space: nowrap; }
+    .nav-links a:hover { color: var(--ink); text-decoration: none; }
+
+    /* Connected segmented language switch (non-button cluster) */
+    .lang-switch {
+      flex: none;
+      display: inline-grid;
+      grid-template-columns: 1fr 1fr;
+      padding: 3px;
+      border-radius: 999px;
+      background: var(--surface-subtle);
+      border: 1px solid var(--border);
+      font-size: var(--text-sm);
+    }
+    .lang-switch input {
+      position: absolute;
+      opacity: 0;
+      pointer-events: none;
+    }
+    .lang-switch label {
+      padding: 0.2rem 0.65rem;
+      border-radius: 999px;
+      cursor: pointer;
+      color: var(--muted);
+      font-weight: 600;
+      text-align: center;
+      line-height: 1.4;
+      white-space: nowrap;
+      user-select: none;
+      transition: background-color 160ms var(--ease-out), color 160ms var(--ease-out);
+    }
+    .lang-switch input:checked + label {
+      background: var(--surface);
+      color: var(--ink);
+      box-shadow: 0 1px 2px rgba(0, 0, 0, 0.14);
+    }
+    .lang-switch input:focus-visible + label {
+      outline: 2px solid var(--accent);
+      outline-offset: 2px;
+    }
+
+    /* Hero: centered headline + immediate copyable install bar + wide taskbar stage */
+    .hero {
+      padding-block: clamp(3rem, 7vh, 5.25rem) clamp(2.5rem, 6vh, 4.5rem);
+      text-align: center;
+    }
+    .hero h1 {
+      font-size: clamp(2.35rem, 5.6vw, 4.25rem);
+      font-weight: 700;
+      line-height: 1.15;
+      max-width: 18ch;
+      margin-inline: auto;
+      word-break: keep-all;
+      overflow-wrap: break-word;
+    }
+    .hero-sub {
+      margin: 1.25rem auto 0;
+      max-width: 56ch;
+      font-size: var(--text-body);
+      color: var(--muted);
+    }
+
+    .install-bar {
+      margin: 2rem auto 0;
+      max-width: 880px;
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+      padding: 0.55rem 0.6rem 0.55rem 1rem;
+      border-radius: var(--radius-md);
+      background: var(--code-bg);
+      color: var(--code-ink);
+      color-scheme: dark;
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.16);
+      text-align: left;
+    }
+    .install-bar code {
+      flex: 1 1 auto;
+      min-width: 0;
+      overflow-x: auto;
+      white-space: nowrap;
+      font-family: var(--font-mono);
+      font-size: var(--text-sm);
+      color: var(--code-ink);
+      padding-block: 0.25rem;
+      scrollbar-width: thin;
+      scrollbar-color: rgba(255, 255, 255, 0.28) transparent;
+    }
+    .install-note {
+      margin: 0.75rem auto 0;
+      font-size: var(--text-sm);
+      color: var(--muted);
+    }
+
+    /* Copy button pattern (modern-web-guidance: copy-button) */
+    .copy {
+      position: relative;
+      flex: none;
+      display: inline-flex;
+      align-items: center;
+    }
+    .copy-button {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 0.4rem;
+      min-inline-size: 40px;
+      min-block-size: 38px;
+      padding: 0.45rem 0.9rem;
+      border: 0;
+      border-radius: var(--radius-sm);
+      background: var(--accent);
+      color: var(--accent-ink);
+      font-family: var(--font-sans);
+      font-size: var(--text-sm);
+      font-weight: 600;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: transform 160ms var(--ease-out), opacity 160ms var(--ease-out);
+    }
+    .copy-button:hover { opacity: 0.92; }
+    .copy-button:active { transform: scale(0.98); }
+    .copy-button .icon-check { display: none; }
+    .copy-button[data-copied] .icon-copy { display: none; }
+    .copy-button[data-copied] .icon-check { display: inline-block; }
+
+    .copy-button-subtle {
+      background: rgba(255, 255, 255, 0.12);
+      color: var(--code-ink);
+    }
+    .copy-button-subtle:hover { background: rgba(255, 255, 255, 0.2); opacity: 1; }
+
+    .tip {
+      position: absolute;
+      inset-block-end: calc(100% + 8px);
+      inset-inline-end: 0;
+      padding: 0.25rem 0.6rem;
+      border-radius: 6px;
+      background: var(--ink);
+      color: var(--bg);
+      font-size: var(--text-sm);
+      font-weight: 600;
+      white-space: nowrap;
+      pointer-events: none;
+      opacity: 0;
+      transform: translateY(4px);
+      transition: opacity 160ms var(--ease-out), transform 160ms var(--ease-out);
+    }
+    .copy-button[data-copied] + .tip,
+    .copy-button[data-failed] + .tip {
+      opacity: 1;
+      transform: translateY(0);
+    }
+
+    /* Wide taskbar stage */
+    .stage {
+      margin: clamp(2rem, 5vh, 3.25rem) auto 0;
+      border-radius: var(--radius-lg);
+      overflow: hidden;
+      border: 1px solid var(--border);
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.22);
+      background: #1c1d20;
+    }
+    .stage img { width: 100%; }
+    .stage-caption {
+      margin-top: 0.85rem;
+      font-size: var(--text-sm);
+      color: var(--muted);
+    }
+
+    /* Sections */
+    section.section {
+      padding-block: clamp(3.5rem, 7vh, 5.5rem);
+      border-top: 1px solid var(--border);
+      scroll-margin-top: 2rem;
+    }
+    .section h2 {
+      font-size: var(--text-h2);
+      font-weight: 700;
+      line-height: 1.28;
+    }
+    .section-intro {
+      margin: 0.75rem 0 0;
+      max-width: 62ch;
+      color: var(--muted);
+    }
+
+    /* Asymmetric editorial split: real popup screenshot + story */
+    .story-grid {
+      display: grid;
+      grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr);
+      gap: clamp(2rem, 4.5vw, 4rem);
+      align-items: start;
+    }
+    .preview-frame {
+      border-radius: var(--radius-lg);
+      overflow: hidden;
+      border: 1px solid var(--border);
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.2);
+      background: var(--surface);
+    }
+    .preview-frame img { width: 100%; }
+
+    .story-points {
+      display: flex;
+      flex-direction: column;
+      gap: 1.75rem;
+    }
+    .story-item h3 {
+      font-size: var(--text-body);
+      font-weight: 700;
+      margin-bottom: 0.35rem;
+    }
+    .story-item p {
+      margin: 0;
+      color: var(--muted);
+      max-width: 58ch;
+    }
+    .tradeoff {
+      padding-top: 1.5rem;
+      border-top: 1px solid var(--border);
+    }
+
+    /* Clean quota table */
+    .table-wrap {
+      margin-top: 1.75rem;
+      overflow-x: auto;
+      border-radius: var(--radius-md);
+      border: 1px solid var(--border);
+      background: var(--surface);
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      text-align: left;
+      font-size: var(--text-body);
+    }
+    th, td {
+      padding: 0.9rem 1.15rem;
+      border-bottom: 1px solid var(--border);
+      vertical-align: top;
+    }
+    tr:last-child td { border-bottom: 0; }
+    th {
+      font-size: var(--text-sm);
+      font-weight: 600;
+      color: var(--muted);
+      background: var(--surface-subtle);
+    }
+    td:first-child { font-weight: 600; white-space: nowrap; }
+    td:last-child { color: var(--muted); white-space: nowrap; font-size: var(--text-sm); }
+
+    .plain-list {
+      margin: 1.5rem 0 0;
+      padding-left: 1.25rem;
+      max-width: 65ch;
+      color: var(--muted);
+    }
+    .plain-list li + li { margin-top: 0.5rem; }
+
+    /* Genuine 1-2-3 setup sequence */
+    .steps-grid {
+      margin-top: 2rem;
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 2rem;
+    }
+    .step {
+      padding-top: 1.1rem;
+      border-top: 2px solid var(--accent);
+    }
+    .step-num {
+      font-size: var(--text-sm);
+      font-weight: 700;
+      color: var(--accent);
+      margin-bottom: 0.35rem;
+    }
+    .step h3 {
+      font-size: var(--text-body);
+      font-weight: 700;
+      margin-bottom: 0.45rem;
+    }
+    .step p {
+      margin: 0;
+      color: var(--muted);
+    }
+
+    .agent-box {
+      margin-top: 2rem;
+      padding: 1.15rem 1.25rem;
+      border-radius: var(--radius-md);
+      background: var(--surface);
+      border: 1px solid var(--border);
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 1rem;
+    }
+    .agent-box-text {
+      flex: 1 1 320px;
+    }
+    .agent-box-text h3 {
+      font-size: var(--text-body);
+      font-weight: 700;
+      margin-bottom: 0.25rem;
+    }
+    .agent-box-text p {
+      margin: 0;
+      color: var(--muted);
+      font-size: var(--text-sm);
+    }
+    .prompt-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.65rem;
+      max-width: 100%;
+      padding: 0.45rem 0.5rem 0.45rem 0.85rem;
+      border-radius: var(--radius-sm);
+      background: var(--code-bg);
+      color: var(--code-ink);
+      color-scheme: dark;
+    }
+    .prompt-chip code {
+      font-family: var(--font-mono);
+      font-size: var(--text-sm);
+      overflow-x: auto;
+      white-space: nowrap;
+      scrollbar-width: thin;
+      scrollbar-color: rgba(255, 255, 255, 0.28) transparent;
+    }
+
+    /* Reference 2-column specs */
+    .ref-grid {
+      margin-top: 2rem;
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 2.5rem;
+    }
+    .ref-col h3 {
+      font-size: var(--text-body);
+      font-weight: 700;
+      margin-bottom: 0.65rem;
+    }
+    .ref-col p {
+      margin: 0 0 0.85rem;
+      color: var(--muted);
+    }
+    .ref-col p:last-child { margin-bottom: 0; }
+    .inline-code {
+      font-family: var(--font-mono);
+      font-size: var(--text-sm);
+      padding: 0.1rem 0.35rem;
+      border-radius: 5px;
+      background: var(--surface-subtle);
+      color: var(--ink);
+    }
+
+    /* Footer */
+    footer {
+      border-top: 1px solid var(--border);
+      padding-block: 2.5rem 3.5rem;
+      font-size: var(--text-sm);
+      color: var(--muted);
+    }
+    .footer-top {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 1rem;
+    }
+    .footer-links {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 1.25rem;
+    }
+    .footer-links a { color: var(--muted); font-weight: 500; }
+    .footer-links a:hover { color: var(--ink); }
+    .footer-disclaimer {
+      margin: 1rem 0 0;
+      max-width: 72ch;
+    }
+
+    /* Language visibility */
+    [data-lang="en"] { display: none; }
+    html[lang="en"] [data-lang="ja"] { display: none; }
+    html[lang="en"] [data-lang="en"] { display: revert; }
+
+    @media (max-width: 840px) {
+      .nav-links { display: none; }
+      .story-grid, .steps-grid, .ref-grid { grid-template-columns: 1fr; }
+      .install-bar { flex-wrap: wrap; padding: 0.75rem; }
+      .install-bar code { width: 100%; }
+      .install-bar .copy { width: 100%; }
+      .install-bar .copy-button { width: 100%; }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      html { scroll-behavior: auto; }
+      *, *::before, *::after { transition-duration: 0.01ms !important; }
+    }
+  </style>
+</head>
+<body>
+  <header class="site-header" id="site-header">
+    <div class="container header-inner">
+      <a class="brand" href="#top">
+        <img src="icon.png" alt="" width="28" height="28">
+        <span>Usage Limit Viewer</span>
+      </a>
+      <div class="nav-group">
+        <nav class="nav-links" id="site-nav" aria-label="ページ内ナビゲーション">
+          <a href="#story"><span data-lang="ja">特徴と背景</span><span data-lang="en">Why it exists</span></a>
+          <a href="#quotas"><span data-lang="ja">対応する枠</span><span data-lang="en">Quotas</span></a>
+          <a href="#setup"><span data-lang="ja">導入手順</span><span data-lang="en">Install</span></a>
+          <a href="#specs"><span data-lang="ja">データと仕様</span><span data-lang="en">Privacy</span></a>
+          <a href="https://github.com/hinatamaxxx/usage-limit-viewer" target="_blank" rel="noopener noreferrer">GitHub</a>
+        </nav>
+        <div class="lang-switch" id="lang-switch" role="radiogroup" aria-label="言語切替">
+          <input type="radio" name="lang" id="lang-ja" value="ja" checked>
+          <label for="lang-ja">日本語</label>
+          <input type="radio" name="lang" id="lang-en" value="en">
+          <label for="lang-en">EN</label>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <main id="top">
+    <section class="hero">
+      <div class="container">
+        <h1>
+          <span data-lang="ja">AI の残り利用枠を、<wbr>タスクバーに。</span>
+          <span data-lang="en">AI usage limits, right in your taskbar.</span>
+        </h1>
+        <p class="hero-sub">
+          <span data-lang="ja">T3 Code でログインしている AI サービスの残量を、Windows 11 の時計と同じ感覚で 2 行表示する軽量ツールです。追加していないサブスクは表示されません。</span>
+          <span data-lang="en">A lightweight Windows 11 tray app that shows remaining limits for your T3 Code providers as two crisp lines beside the clock. Unconfigured subscriptions stay hidden.</span>
+        </p>
+
+        <div class="install-bar">
+          <code id="install-cmd">irm https://raw.githubusercontent.com/hinatamaxxx/usage-limit-viewer/main/get.ps1 | iex</code>
+          <span class="copy">
+            <button type="button" id="copy-install-btn" class="copy-button" command="--copy" commandfor="install-cmd" aria-label="コピー：PowerShell 導入コマンド">
+              <svg class="icon-copy" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+                <rect x="5.5" y="5.5" width="8" height="8" rx="1.5"></rect>
+                <path d="M10.5 5.5V3.5a1 1 0 0 0-1-1h-6a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2"></path>
+              </svg>
+              <svg class="icon-check" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                <path d="M3 8.5 6.5 12 13 4.5"></path>
+              </svg>
+              <span data-lang="ja">コピー</span>
+              <span data-lang="en">Copy</span>
+            </button>
+            <span class="tip" role="status"></span>
+          </span>
+        </div>
+
+        <p class="install-note">
+          <span data-lang="ja">Windows 10 / 11・管理者権限不要・MIT ライセンス無料 OSS（T3 Code 導入済み環境向け） · <a href="https://github.com/hinatamaxxx/usage-limit-viewer/releases/latest" target="_blank" rel="noopener noreferrer">最新リリース (v3.0.0)</a></span>
+          <span data-lang="en">Windows 10 / 11 · No admin rights · Free MIT OSS (requires T3 Code) · <a href="https://github.com/hinatamaxxx/usage-limit-viewer/releases/latest" target="_blank" rel="noopener noreferrer">Latest release (v3.0.0)</a></span>
+        </p>
+
+        <figure class="stage">
+          <img id="taskbar-img" src="taskbar.jpg" width="1400" height="289" fetchpriority="high" alt="Windows 11 のタスクバーに Antigravity 95%(49%) と Claude 97%(87%) が T3 Code アイコンと時計の横に 2 行で表示されている画面">
+        </figure>
+        <p class="stage-caption">
+          <span data-lang="ja">Windows 11 タスクバーでの実機表示。5 時間枠と週間枠があるサービスは 95%(49%) のように 1 行で収まります。</span>
+          <span data-lang="en">Real Windows 11 taskbar capture. Providers with both 5-hour and weekly quotas fit on a single row like 95%(49%).</span>
+        </p>
+      </div>
+    </section>
+
+    <section class="section" id="story">
+      <div class="container">
+        <div class="story-grid">
+          <div class="preview-frame">
+            <img id="preview-img" src="preview-ja.jpg" width="960" height="1100" loading="lazy" alt="Windows 11 のタスクバー上に開いた Usage Limit Viewer の使用状況ポップアップ">
+          </div>
+
+          <div class="story-points">
+            <div>
+              <h2>
+                <span data-lang="ja">時計を見る感覚で、残り枠をパッと確認する</span>
+                <span data-lang="en">Check remaining quota as naturally as the clock</span>
+              </h2>
+            </div>
+
+            <div class="story-item">
+              <h3>
+                <span data-lang="ja">別の作業をしていても、視線を下に落とすだけ</span>
+                <span data-lang="en">Visible even while browsing or working outside T3 Code</span>
+              </h3>
+              <p>
+                <span data-lang="ja">Codex や Claude を同時に契約していると、5 時間制限や週間枠が「あとどれくらい残っているか」を確認するたびに画面を切り替えるのが地味に面倒でした。ネットを見ながらでもパッと確認できる場所として、常に視界に入るタスクバーを選びました。</span>
+                <span data-lang="en">Juggling 5-hour and weekly quotas across Codex, Claude, and Antigravity meant constantly switching windows just to check how much room was left. Placing the numbers in the always-visible taskbar lets you check with a glance while browsing or coding.</span>
+              </p>
+            </div>
+
+            <div class="story-item">
+              <h3>
+                <span data-lang="ja">Windows 標準の時計になじむサイズ感</span>
+                <span data-lang="en">Sized to match the native Windows 11 clock</span>
+              </h3>
+              <p>
+                <span data-lang="ja">右下の時計と日付の文字サイズ・行間にほぼ揃えて描画しています。後付けのガジェットっぽさを抑え、OS 標準の通知領域にそのまま溶け込む見た目を目指しました。クリックするとリセット時刻や残量バーのポップアップが開き、ドラッグ＆ドロップで上段・下段を入れ替えられます。</span>
+                <span data-lang="en">Typography, line height, and DPI scaling are tuned to match the Windows 11 taskbar clock so it feels built into the OS. Click to open the flyout with reset timers and bars, then drag cards to pick your top and bottom taskbar rows.</span>
+              </p>
+            </div>
+
+            <div class="story-item">
+              <h3>
+                <span data-lang="ja">T3 Code 前提にしたことでシンプルになった</span>
+                <span data-lang="en">Built on T3 Code for a clean, zero-token-spend design</span>
+              </h3>
+              <p>
+                <span data-lang="ja">もともとは各 AI CLI を個別に呼び出して残量を取っていましたが、認証や仕様変更の扱いが複雑でした。v3 から T3 Code 公式コマンド（t3 usage limits）経由に絞ったことで、利用枠を一切消費せず、T3 Code の秘密情報にも触れずに連携プロバイダの残量をまとめて取得できるようになりました。</span>
+                <span data-lang="en">Earlier versions scraped individual CLIs directly, which was fragile and complex. Starting with v3, reading through T3 Code's official t3 usage limits command keeps the codebase lean, never consumes quota, and reads connected T3 Code providers without touching T3 Code's encrypted credentials.</span>
+              </p>
+            </div>
+
+            <div class="story-item tradeoff">
+              <h3>
+                <span data-lang="ja">先に知っておいてほしい妥協点</span>
+                <span data-lang="en">One honest tradeoff to know up front</span>
+              </h3>
+              <p>
+                <span data-lang="ja">Windows 11 のタスクバー上に 2 行テキストを安定して表示するため、通知領域のアイコン 4 枠をスペース確保用に使っています。初回起動時だけ Windows の「その他のシステム トレイ アイコン」に空白アイコンが 4 つ並ぶので、すべてオンにして隣り合わせに並べてください。</span>
+                <span data-lang="en">To reserve space for two crisp lines directly in the Windows 11 taskbar without modifying Explorer, the app registers four transparent tray icon slots. On first launch, you need to turn all four on and place them side by side in Windows taskbar settings.</span>
+              </p>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="quotas">
+      <div class="container">
+        <h2>
+          <span data-lang="ja">対応している利用枠</span>
+          <span data-lang="en">Supported quotas</span>
+        </h2>
+        <p class="section-intro">
+          <span data-lang="ja">ビューア側でのアカウント設定はいりません。T3 Code でログイン済みのプロバイダだけが自動で並び、追加していないサブスクは一覧にもタスクバーにも出ません。</span>
+          <span data-lang="en">No account setup inside the viewer. Only providers signed in through T3 Code appear automatically, while unconfigured subscriptions stay out of sight.</span>
+        </p>
+
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th><span data-lang="ja">プロバイダ</span><span data-lang="en">Provider</span></th>
+                <th><span data-lang="ja">表示される利用枠</span><span data-lang="en">Displayed quotas</span></th>
+                <th><span data-lang="ja">取得元</span><span data-lang="en">Source</span></th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>Codex</td>
+                <td><span data-lang="ja">5 時間枠・週間枠</span><span data-lang="en">5-hour session, Weekly</span></td>
+                <td><span data-lang="ja">T3 Code 経由</span><span data-lang="en">Via T3 Code</span></td>
+              </tr>
+              <tr>
+                <td>Claude</td>
+                <td><span data-lang="ja">5 時間枠・週間枠・モデル別週間枠（Fable など）</span><span data-lang="en">5-hour session, Weekly, per-model weekly (e.g. Fable)</span></td>
+                <td><span data-lang="ja">T3 Code 経由</span><span data-lang="en">Via T3 Code</span></td>
+              </tr>
+              <tr>
+                <td>Antigravity</td>
+                <td><span data-lang="ja">Gemini（5 時間・週間）、Claude / GPT（5 時間・週間）</span><span data-lang="en">Gemini (5-hour, Weekly), Claude / GPT (5-hour, Weekly)</span></td>
+                <td><span data-lang="ja">T3 Code 経由</span><span data-lang="en">Via T3 Code</span></td>
+              </tr>
+              <tr>
+                <td>Grok Build / Cursor</td>
+                <td><span data-lang="ja">週間枠・全体枠（プランに応じた枠）</span><span data-lang="en">Weekly / Overall plan allowance</span></td>
+                <td><span data-lang="ja">T3 Code 経由</span><span data-lang="en">Via T3 Code</span></td>
+              </tr>
+              <tr>
+                <td><span data-lang="ja">その他の T3 対応枠</span><span data-lang="en">Other T3 providers</span></td>
+                <td><span data-lang="ja">OpenCode、Muse Code、複数アカウント、外部ソース（自動追従）</span><span data-lang="en">OpenCode, Muse Code, multiple accounts, external quota sources (automatic)</span></td>
+                <td><span data-lang="ja">T3 Code 経由</span><span data-lang="en">Via T3 Code</span></td>
+              </tr>
+              <tr>
+                <td>Pi (Google AI Ultra)</td>
+                <td><span data-lang="ja">月間枠・モデル別消費内訳（ローカルに Pi のログインがある場合だけ自動表示）</span><span data-lang="en">Monthly allowance and model share breakdown (shown only when Pi is signed in locally)</span></td>
+                <td><span data-lang="ja">Pi ローカル認証（補完）</span><span data-lang="en">Local Pi auth</span></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <ul class="plain-list">
+          <li>
+            <span data-lang="ja">ログイン済みが 1 プロバイダだけのときは、タスクバーの上段 1 行だけを表示します。</span>
+            <span data-lang="en">When only one provider is active, only the top taskbar row is rendered.</span>
+          </li>
+          <li>
+            <span data-lang="ja">同じプロバイダで複数アカウントを繋いでいる場合は、Codex / Codex (2) のように自動で分けて表示します。</span>
+            <span data-lang="en">Multiple accounts under the same provider name are automatically disambiguated (e.g. Codex, Codex (2)).</span>
+          </li>
+          <li>
+            <span data-lang="ja">T3 Code が停止している間や、タスクバーに表示中のプロバイダが一時的に取得できないときは、前回の値をグレーで残します。</span>
+            <span data-lang="en">While T3 Code is closed or a displayed provider is temporarily unavailable, its last known values stay visible in gray.</span>
+          </li>
+        </ul>
+      </div>
+    </section>
+
+    <section class="section" id="setup">
+      <div class="container">
+        <h2>
+          <span data-lang="ja">導入と使い始めかた</span>
+          <span data-lang="en">Get started in three steps</span>
+        </h2>
+        <p class="section-intro">
+          <span data-lang="ja">Windows 標準の .NET Framework 4.8 で動く単一 EXE（約 1.4 MB）なので、追加ランタイムは不要です。先に T3 Code を起動しておいてください。</span>
+          <span data-lang="en">Runs on Windows' built-in .NET Framework 4.8 as a single ~1.4 MB executable with no extra runtime needed. Make sure T3 Code is running first.</span>
+        </p>
+
+        <div class="steps-grid">
+          <div class="step">
+            <div class="step-num">Step 1</div>
+            <h3>
+              <span data-lang="ja">PowerShell で 1 行実行</span>
+              <span data-lang="en">Run one PowerShell line</span>
+            </h3>
+            <p>
+              <span data-lang="ja">ページ上部のコマンドを実行すると、最新リリースを SHA-256 照合してユーザー領域へ配置し、サインイン時の自動起動もオンにします。</span>
+              <span data-lang="en">Paste the install command at the top into PowerShell. It verifies the release SHA-256, installs per-user with no UAC, and enables startup.</span>
+            </p>
+          </div>
+
+          <div class="step">
+            <div class="step-num">Step 2</div>
+            <h3>
+              <span data-lang="ja">通知領域の 4 アイコンをオン</span>
+              <span data-lang="en">Enable all four tray icons</span>
+            </h3>
+            <p>
+              <span data-lang="ja">Windows の「設定 → 個人用設定 → タスクバー → その他のシステム トレイ アイコン」で 4 つすべてをオンにして隣り合わせに並べます。</span>
+              <span data-lang="en">In Windows Settings → Personalization → Taskbar → Other system tray icons, turn on all four Usage Limit Viewer icons and place them side by side.</span>
+            </p>
+          </div>
+
+          <div class="step">
+            <div class="step-num">Step 3</div>
+            <h3>
+              <span data-lang="ja">ドラッグで上段・下段を選ぶ</span>
+              <span data-lang="en">Drag cards to pick rows</span>
+            </h3>
+            <p>
+              <span data-lang="ja">残量表示をクリックして「使用状況」を開き、1 番目・2 番目に置いたカードがタスクバーの上段・下段になります。右クリックから表示順や自動更新も調整できます。</span>
+              <span data-lang="en">Click the taskbar display to open Usage, then drag your top two providers into slots 1 and 2. Right-click for Open T3 Code, value order, hover mode, and updates.</span>
+            </p>
+          </div>
+        </div>
+
+        <div class="agent-box">
+          <div class="agent-box-text">
+            <h3>
+              <span data-lang="ja">T3 Code のエージェントに任せて入れる</span>
+              <span data-lang="en">Or let your T3 Code agent install it</span>
+            </h3>
+            <p>
+              <span data-lang="ja">リポジトリの AGENTS.md にエージェント向け手順を入れてあるので、この一文をそのまま貼るだけで導入と診断確認まで進みます。</span>
+              <span data-lang="en">AGENTS.md in the repository contains step-by-step instructions so your agent can install and verify it for you.</span>
+            </p>
+          </div>
+          <div class="prompt-chip">
+            <code id="agent-prompt">https://github.com/hinatamaxxx/usage-limit-viewer を導入して。</code>
+            <span class="copy">
+              <button type="button" id="copy-agent-btn" class="copy-button copy-button-subtle" command="--copy" commandfor="agent-prompt" aria-label="コピー：AI エージェント向け導入プロンプト">
+                <svg class="icon-copy" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+                  <rect x="5.5" y="5.5" width="8" height="8" rx="1.5"></rect>
+                  <path d="M10.5 5.5V3.5a1 1 0 0 0-1-1h-6a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2"></path>
+                </svg>
+                <svg class="icon-check" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                  <path d="M3 8.5 6.5 12 13 4.5"></path>
+                </svg>
+                <span data-lang="ja">コピー</span>
+                <span data-lang="en">Copy</span>
+              </button>
+              <span class="tip" role="status"></span>
+            </span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="specs">
+      <div class="container">
+        <h2>
+          <span data-lang="ja">データ・セキュリティとアンインストール</span>
+          <span data-lang="en">Privacy, updates, and uninstall</span>
+        </h2>
+
+        <div class="ref-grid">
+          <div class="ref-col">
+            <h3>
+              <span data-lang="ja">T3 Code の秘密情報・メールアドレスには触れない設計</span>
+              <span data-lang="en">No access to T3 Code secrets or emails</span>
+            </h3>
+            <p>
+              <span data-lang="ja">T3 Code の暗号化済み秘密ファイルやトークンは一切読まず、公式 CLI <span class="inline-code">t3 usage limits</span> が返す残量数値のみを使います。応答に含まれるメールアドレスやメール由来の表示名も自動で除外し、画面・キャッシュ・診断 JSON へ出力しません。</span>
+              <span data-lang="en">Never reads T3 Code's encrypted secrets or tokens—only quota numbers returned by <span class="inline-code">t3 usage limits</span>. Email addresses and email-like labels are stripped automatically and never written to the UI, cache, or diagnostics.</span>
+            </p>
+            <p>
+              <span data-lang="ja">Pi（Google AI Ultra）の補完表示は、ローカルに <span class="inline-code">~/.pi/agent/auth.json</span> がある場合のみ OAuth トークンを残量問い合わせ先への送信だけに使い、書き換えや外部保存は行いません。</span>
+              <span data-lang="en">For the optional Pi (Google AI Ultra) supplement, if <span class="inline-code">~/.pi/agent/auth.json</span> exists locally, its OAuth token is sent solely to Google's quota endpoint and is never modified or logged.</span>
+            </p>
+            <p>
+              <span data-lang="ja">アップデートは 1 日 1 回 GitHub Releases を確認し、SHA-256 が一致したファイルだけで自動差し替えします。右クリックメニューの「アップデート」からオフにもできます。</span>
+              <span data-lang="en">Updates check GitHub Releases daily and apply only packages matching the published SHA-256 checksum. You can switch automatic updates off anytime under Updates.</span>
+            </p>
+          </div>
+
+          <div class="ref-col">
+            <h3>
+              <span data-lang="ja">アンインストールと Linux 版</span>
+              <span data-lang="en">Clean uninstall and Linux companion</span>
+            </h3>
+            <p>
+              <span data-lang="ja">Windows の「設定 → アプリ → インストールされているアプリ」から「Usage Limit Viewer」を普通にアンインストールできます。レジストリはアンインストール登録 1 項目のみです。</span>
+              <span data-lang="en">Uninstall normally from Windows Settings → Apps → Installed apps. The only registry entry it writes is its per-user Uninstall entry.</span>
+            </p>
+            <p>
+              <span data-lang="ja">KDE Plasma 6（Linux）向けの独立コンパニオン（各 CLI / API 直接取得版）は <a href="https://github.com/hinatamaxxx/usage-limit-viewer/blob/main/linux/README.md" target="_blank" rel="noopener noreferrer">linux/README.md</a> にまとめています。</span>
+              <span data-lang="en">A separate KDE Plasma 6 Linux companion (querying each CLI / API directly) is documented in <a href="https://github.com/hinatamaxxx/usage-limit-viewer/blob/main/linux/README.md" target="_blank" rel="noopener noreferrer">linux/README.md</a>.</span>
+            </p>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <div class="container">
+      <div class="footer-top">
+        <div>
+          <span data-lang="ja">制作：ひなたMAX@hinatamaxxx · MIT License</span>
+          <span data-lang="en">Built by hinatamaxxx · MIT License</span>
+        </div>
+        <div class="footer-links">
+          <a href="https://github.com/hinatamaxxx/usage-limit-viewer" target="_blank" rel="noopener noreferrer">GitHub</a>
+          <a href="https://github.com/hinatamaxxx/usage-limit-viewer/releases" target="_blank" rel="noopener noreferrer">Releases</a>
+          <a href="https://github.com/hinatamaxxx/usage-limit-viewer/blob/main/README.md" target="_blank" rel="noopener noreferrer">README (JA)</a>
+          <a href="https://github.com/hinatamaxxx/usage-limit-viewer/blob/main/README.en.md" target="_blank" rel="noopener noreferrer">README (EN)</a>
+          <a href="https://github.com/hinatamaxxx/usage-limit-viewer/blob/main/LICENSE" target="_blank" rel="noopener noreferrer">LICENSE</a>
+        </div>
+      </div>
+      <p class="footer-disclaimer">
+        <span data-lang="ja">非公式・未署名の個人開発オープンソースソフトです。T3 Code（Ping Labs / T3 Tools）や各 AI プロバイダとは無関係であり、現状のまま提供しています。</span>
+        <span data-lang="en">Unofficial, unsigned personal open-source project, unaffiliated with T3 Code (Ping Labs / T3 Tools) or any AI provider. Provided as is under the MIT License.</span>
+      </p>
+    </div>
+  </footer>
+
+  <script>
+    (() => {
+      const header = document.getElementById('site-header');
+      const onScroll = () => header.classList.toggle('scrolled', window.scrollY > 8);
+      window.addEventListener('scroll', onScroll, { passive: true });
+      onScroll();
+
+      // Language toggle (allowlisted values only; updates DOM via textContent/setAttribute, never innerHTML)
+      const root = document.documentElement;
+      const siteNav = document.getElementById('site-nav');
+      const langSwitch = document.getElementById('lang-switch');
+      const taskbarImg = document.getElementById('taskbar-img');
+      const previewImg = document.getElementById('preview-img');
+      const agentPrompt = document.getElementById('agent-prompt');
+      const copyInstallBtn = document.getElementById('copy-install-btn');
+      const copyAgentBtn = document.getElementById('copy-agent-btn');
+      const radios = document.querySelectorAll('input[name="lang"]');
+      const meta = {
+        ja: {
+          title: 'Usage Limit Viewer — T3 Code 連携 AI 利用枠タスクバー表示',
+          navLabel: 'ページ内ナビゲーション',
+          langLabel: '言語切替',
+          taskbarAlt: 'Windows 11 のタスクバーに Antigravity 95%(49%) と Claude 97%(87%) が T3 Code アイコンと時計の横に 2 行で表示されている画面',
+          preview: 'preview-ja.jpg',
+          previewAlt: 'Windows 11 のタスクバー上に開いた Usage Limit Viewer の使用状況ポップアップ',
+          prompt: 'https://github.com/hinatamaxxx/usage-limit-viewer を導入して。',
+          copyInstallLabel: 'コピー：PowerShell 導入コマンド',
+          copyAgentLabel: 'コピー：AI エージェント向け導入プロンプト',
+          copied: 'コピーしました',
+          failed: 'コピーできませんでした'
+        },
+        en: {
+          title: 'Usage Limit Viewer — AI usage limits in the Windows 11 taskbar',
+          navLabel: 'Section navigation',
+          langLabel: 'Language',
+          taskbarAlt: 'Windows 11 taskbar showing Antigravity 95%(49%) and Claude 97%(87%) next to the T3 Code tray icon and clock',
+          preview: 'preview-en.jpg',
+          previewAlt: 'Usage Limit Viewer popup showing Antigravity and Claude quotas above the Windows 11 taskbar',
+          prompt: 'Install https://github.com/hinatamaxxx/usage-limit-viewer.',
+          copyInstallLabel: 'Copy PowerShell install command',
+          copyAgentLabel: 'Copy agent install prompt',
+          copied: 'Copied',
+          failed: 'Copy failed'
+        }
+      };
+
+      let currentLang = 'ja';
+      function applyLang(lang) {
+        currentLang = lang === 'en' ? 'en' : 'ja';
+        const m = meta[currentLang];
+        root.lang = currentLang;
+        document.title = m.title;
+        siteNav.setAttribute('aria-label', m.navLabel);
+        langSwitch.setAttribute('aria-label', m.langLabel);
+        taskbarImg.setAttribute('alt', m.taskbarAlt);
+        previewImg.setAttribute('src', m.preview);
+        previewImg.setAttribute('alt', m.previewAlt);
+        agentPrompt.textContent = m.prompt;
+        copyInstallBtn.setAttribute('aria-label', m.copyInstallLabel);
+        copyAgentBtn.setAttribute('aria-label', m.copyAgentLabel);
+        for (const r of radios) r.checked = r.value === currentLang;
+      }
+
+      const params = new URLSearchParams(window.location.search);
+      const urlLang = params.get('lang');
+      if (urlLang === 'en' || urlLang === 'ja') {
+        applyLang(urlLang);
+      } else if (navigator.language && !navigator.language.toLowerCase().startsWith('ja')) {
+        applyLang('en');
+      }
+
+      for (const r of radios) {
+        r.addEventListener('change', () => {
+          if (r.checked) applyLang(r.value);
+        });
+      }
+
+      // Copy button (modern-web-guidance: Invoker Commands + click fallback + VoiceOver repeat-announcement handling)
+      const timers = new WeakMap();
+      let lastMessage = '';
+
+      function report(button, ok) {
+        const tip = button.nextElementSibling;
+        if (!tip) return;
+        clearTimeout(timers.get(button));
+        button.removeAttribute('data-copied');
+        button.removeAttribute('data-failed');
+        let message = ok ? meta[currentLang].copied : meta[currentLang].failed;
+        if (message === lastMessage) message += '\u00A0';
+        lastMessage = message;
+        tip.textContent = '';
+        void button.offsetWidth;
+        button.setAttribute(ok ? 'data-copied' : 'data-failed', '');
+        requestAnimationFrame(() => { tip.textContent = message; });
+        timers.set(button, setTimeout(() => {
+          button.removeAttribute('data-copied');
+          button.removeAttribute('data-failed');
+          tip.textContent = '';
+        }, 2000));
+      }
+
+      function legacyCopy(text) {
+        const prev = document.activeElement;
+        const field = Object.assign(document.createElement('textarea'), { value: text });
+        field.setAttribute('readonly', '');
+        field.style.cssText = 'position:fixed;inset-block-start:0;opacity:0';
+        document.body.append(field);
+        field.select();
+        try { return document.execCommand('copy'); }
+        finally {
+          field.remove();
+          if (prev && typeof prev.focus === 'function') prev.focus({ preventScroll: true });
+        }
+      }
+
+      async function copy(button, target) {
+        const text = (target.innerText || target.textContent || '').trim();
+        if (!text) return;
+        try {
+          await navigator.clipboard.writeText(text);
+          report(button, true);
+        } catch {
+          report(button, legacyCopy(text));
+        }
+      }
+
+      if ('CommandEvent' in window) {
+        document.addEventListener('command', (event) => {
+          if (event.command === '--copy' && event.source && event.target) {
+            copy(event.source, event.target);
+          }
+        }, true);
+      } else {
+        document.addEventListener('click', (event) => {
+          if (event.defaultPrevented) return;
+          const button = event.target.closest('button[command="--copy"]');
+          if (!button) return;
+          const id = button.getAttribute('commandfor');
+          const target = id ? document.getElementById(id) : null;
+          if (target) copy(button, target);
+        });
+      }
+    })();
+  </script>
+</body>
+</html>
