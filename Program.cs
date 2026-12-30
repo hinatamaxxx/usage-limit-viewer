@@ -9,33 +9,14 @@ internal static class Program
     internal const string AppUserModelId = "hinatamaxxx.UsageLimitViewer";
     [System.Runtime.InteropServices.DllImport("shell32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
     private static extern int SetCurrentProcessExplicitAppUserModelID(string id);
+
     [STAThread]
     static int Main(string[] args)
     {
         SetCurrentProcessExplicitAppUserModelID(AppUserModelId);
         if (UsageLimitViewerSetup.SetupProgram.Requested(args)) return UsageLimitViewerSetup.SetupProgram.Run(args);
         if (args.Contains("--self-test")) return Verification.Run();
-        if (args.Contains("--diagnose"))
-        {
-            ClaudeCodeUsage.EnsureBridge();
-            Reading c;
-            try { c = Providers.Codex(CancellationToken.None).GetAwaiter().GetResult(); }
-            catch (Exception e) { c = new("Codex", [], null, e.Message); }
-            Reading a;
-            try { a = Providers.AntigravityLive(CancellationToken.None).GetAwaiter().GetResult(); } catch { a = new("Antigravity", [], null, L.T("受信ファイルを読み取れません")); }
-            Reading g;
-            try { g = GrokUsage.ReadLive(CancellationToken.None).GetAwaiter().GetResult(); }
-            catch (Exception e) { g = new("Grok", [], null, e.Message); }
-            Reading cl;
-            try { cl = ClaudeUsageApi.ReadLive(CancellationToken.None).GetAwaiter().GetResult(); }
-            catch (Exception e) { cl = new("Claude Code", [], null, e.Message); }
-            Reading pi;
-            try { pi = PiGoogleUltraUsage.ReadLive(CancellationToken.None, force: true).GetAwaiter().GetResult(); }
-            catch (Exception e) { pi = new(PiGoogleUltraUsage.ProviderName, [], null, e.Message); }
-            Directory.CreateDirectory(Preferences.Folder);
-            File.WriteAllText(Path.Combine(Preferences.Folder, "diagnostics.json"), JsonSerializer.Serialize(new { codex = c, antigravity = a, claudeCode = cl, claudeCodeStatusLine = ClaudeCodeUsage.ReadSnapshot(), grok = g, piGoogleAiUltra = pi }, new JsonSerializerOptions { WriteIndented = true }));
-            return c.Quotas.Count > 0 ? 0 : 1;
-        }
+        if (args.Contains("--diagnose")) return Diagnose();
         L.English = args.Contains("--english") || (!args.Contains("--japanese") && Preferences.Load().Language == "en");
         ApplicationConfiguration.Initialize();
         if (args.Contains("--render-preview")) return Verification.Render();
@@ -58,21 +39,39 @@ internal static class Program
             catch (Exception e) when (e is WaitHandleCannotBeOpenedException or UnauthorizedAccessException or IOException) { }
             return 0;
         }
-        try
-        {
-            ClaudeCodeUsage.EnsureBridge();
-            Application.Run(new TrayApplicationContext(openPanel: args.Contains("--open")));
-        }
+        try { Application.Run(new TrayApplicationContext(openPanel: args.Contains("--open"))); }
         finally { mutex.ReleaseMutex(); }
         return 0;
     }
+
     internal const string ShowSignal = "Local\\UsageLimitViewer_Show";
+
+    private static int Diagnose()
+    {
+        List<Reading> t3 = [];
+        string? t3Error = null;
+        try { t3 = T3Usage.ReadLive(CancellationToken.None).GetAwaiter().GetResult(); }
+        catch (Exception e) { t3Error = e.Message; }
+
+        Reading? pi = null;
+        if (PiGoogleUltraUsage.HasCredentials && !T3Usage.ContainsPiUltra(t3))
+        {
+            try { pi = PiGoogleUltraUsage.ReadLive(CancellationToken.None, force: true).GetAwaiter().GetResult(); }
+            catch (Exception e) { pi = new(PiGoogleUltraUsage.ProviderName, [], null, e.Message); }
+        }
+
+        Directory.CreateDirectory(Preferences.Folder);
+        File.WriteAllText(Path.Combine(Preferences.Folder, "diagnostics.json"),
+            JsonSerializer.Serialize(new { t3Cli = T3Usage.FindCli() != null, t3Error, providers = t3, piGoogleAiUltra = pi },
+                new JsonSerializerOptions { WriteIndented = true }));
+        return t3.Any(r => r.Quotas.Count > 0) || pi is { Quotas.Count: > 0 } ? 0 : 1;
+    }
 
     // Shown by the one-line installer when it is done: what was set up, and whether to start the app now.
     private static int InstallFinished()
     {
         using var dialog = new AppDialog(L.T("インストールが完了しました"),
-            L.T("タスクバーの通知領域に、AIサービスの残量が表示されます。スタートメニューの「Usage Limit Viewer」からも開けます。") + "\n\n" +
+            L.T("タスクバーの通知領域に、T3 Code と連携しているAIサービスの残量が表示されます。スタートメニューの「Usage Limit Viewer」からも開けます。") + "\n\n" +
             L.T("Windowsにサインインすると自動で起動します。オフにするには、右クリックメニューの「その他」から切り替えてください。"),
             primary: L.T("完了"), check: L.T("Usage Limit Viewer を起動して、使用状況を開く"));
         if (dialog.ShowDialog() == DialogResult.OK && dialog.Checked)
@@ -80,6 +79,7 @@ internal static class Program
         return 0;
     }
 }
+
 internal sealed class TrayApplicationContext : ApplicationContext
 {
     private readonly Preferences prefs = Preferences.Load();
@@ -100,15 +100,14 @@ internal sealed class TrayApplicationContext : ApplicationContext
     private readonly CancellationTokenSource stop = new();
     private readonly DetailsForm form;
     private readonly TrayWidget widget;
-    private Reading codex = new("Codex", [], null), agy = new("Antigravity", [], null);
-    private Reading? claude = ClaudeUsageApi.LoadCache();
-    private Reading grok = new("Grok", [], null);
-    private Reading? piUltra = PiGoogleUltraUsage.LoadCache();
-    private Reading shownTop = new("Codex", [], null), shownBottom = new("Antigravity", [], null);
+    private List<Reading> t3Readings = T3Usage.LoadCache();
+    private string? t3Error;
+    private Reading? piUltra = PiGoogleUltraUsage.HasCredentials ? PiGoogleUltraUsage.LoadCache() : null;
+    private Reading shownTop = new("", [], null), shownBottom = new("", [], null);
     private readonly UpdateState updateState = Updater.LoadState();
     private ReleaseInfo? available;          // A newer release found while automatic updates are off.
     private string? restartInto;             // The updated exe, started once no window of this app is open.
-    private bool busy, closing, hoverOpened, forceQueued, confirmingExit, updating, claudeLoginNotified;
+    private bool busy, closing, hoverOpened, forceQueued, confirmingExit, updating;
     private Action? balloonClick;            // What clicking the last notification does.
 
     internal TrayApplicationContext(bool openPanel = false)
@@ -117,12 +116,11 @@ internal sealed class TrayApplicationContext : ApplicationContext
         ClockTextRenderer.FiveHourFirst = prefs.FiveHourFirst;
         prefs.Pinned = false;
         widget = new(new[] { tray, agyTray }.Concat(extraSlots).ToArray(), menu);
-        widget.OpenDetails += () => { hoverOpened = false; if (form.Visible) form.HideImmediately(); else form.Reveal(true); };
+        widget.OpenDetails += () => { hoverOpened = false; if (form.Visible) form.HideImmediately(); else form.Reveal(); };
         widget.HoverDetailsEnabled = () => prefs.OpenDetailsOnHover;
-        widget.TooltipText = () => TooltipText.For(TooltipText.Title,
-            TooltipText.Status(shownTop) + " · " + TooltipText.Status(shownBottom), UpdateNotice());
+        widget.TooltipText = () => TooltipText.For(TooltipText.Title, StatusLine(), UpdateNotice());
         widget.UpdateTooltip();
-        widget.HoverDetails += () => { if (!form.Visible) { hoverOpened = true; form.Reveal(true, fromHover: true); } };
+        widget.HoverDetails += () => { if (!form.Visible) { hoverOpened = true; form.Reveal(fromHover: true); } };
         form.VisibleChanged += (_, _) => { if (!form.Visible) hoverOpened = false; };
         menu.Opening += () => { if (hoverOpened) form.HideImmediately(); };
         menu.Build = BuildMenu;
@@ -131,7 +129,7 @@ internal sealed class TrayApplicationContext : ApplicationContext
             if (!hoverOpened || !form.Visible || prefs.Pinned) return;
             if (widget.IsHovered || form.Bounds.Contains(Cursor.Position))
             {
-                if (form.IsDismissing) form.Reveal(true, fromHover: true);
+                if (form.IsDismissing) form.Reveal(fromHover: true);
                 return;
             }
             form.Dismiss();
@@ -143,7 +141,7 @@ internal sealed class TrayApplicationContext : ApplicationContext
         ui = SynchronizationContext.Current ?? new WindowsFormsSynchronizationContext();
         showWait = ThreadPool.RegisterWaitForSingleObject(showSignal, (_, _) => ui.Post(_ => OpenPanel(), null), null, -1, false);
         tray.Icon = TrayPresentation.ReservationIcon(); tray.Text = "Usage Limit Viewer"; tray.Visible = true;
-        agyTray.Icon = TrayPresentation.ReservationIcon(); agyTray.Text = "Antigravity"; agyTray.Visible = true;
+        agyTray.Icon = TrayPresentation.ReservationIcon(); agyTray.Text = "Usage Limit Viewer"; agyTray.Visible = true;
         int slotNumber = 0;
         foreach (var slot in extraSlots)
         {
@@ -156,7 +154,7 @@ internal sealed class TrayApplicationContext : ApplicationContext
         foreach (var icon in new[] { tray, agyTray })
         {
             icon.MouseDown += (_, _) => selectedTray = icon;
-            icon.MouseClick += (_, e) => { if (e.Button == MouseButtons.Left) { selectedTray = icon; hoverOpened = false; if (form.Visible && !prefs.Pinned) form.HideImmediately(); else form.Reveal(true); } };
+            icon.MouseClick += (_, e) => { if (e.Button == MouseButtons.Left) { selectedTray = icon; hoverOpened = false; if (form.Visible && !prefs.Pinned) form.HideImmediately(); else form.Reveal(); } };
             icon.MouseDoubleClick += (_, e) => { if (e.Button == MouseButtons.Left) OpenPanel(); };
         }
         poll.Tick += (_, _) => _ = Refresh();
@@ -173,21 +171,22 @@ internal sealed class TrayApplicationContext : ApplicationContext
         };
         form.VisibleChanged += (_, _) => { if (!form.Visible && restartInto != null) RestartWhenIdle(); };
         tray.BalloonTipClicked += (_, _) => balloonClick?.Invoke();
-        form.LoginRequested += OpenClaudeLogin;
 
+        Apply();
         poll.Start();
         hoverClose.Start();
         updateTimer.Start();
-        if (prefs.Pinned) { form.PositionAtTray(); form.Show(); }
         _ = Refresh();
         if (openPanel) OpenPanel();
     }
+
     private void OpenPanel()
     {
         if (closing) return;
         hoverOpened = false;
-        form.Reveal(true);
+        form.Reveal();
     }
+
     // Rebuilt on every open, so check marks always match the current settings and Windows' startup switch.
     private IReadOnlyList<MenuEntry> BuildMenu()
     {
@@ -195,10 +194,10 @@ internal sealed class TrayApplicationContext : ApplicationContext
         // A new version is announced here only when automatic updates are off; otherwise it just installs itself.
         if (!prefs.AutoUpdate && available is { } release)
             entries.Add(new(L.F("このアプリの新しい版 v{version} に更新", ("version", release.Version.ToString(3))), () => _ = CheckForUpdate(manual: true), Enabled: !updating));
-        if (claude?.NeedsLogin == true) entries.Add(new(L.T("Claude Code にログイン"), OpenClaudeLogin));
         entries.Add(MenuEntry.Separator);
         entries.Add(new(L.T("使用状況を開く"), OpenPanel, Default: true));
-        entries.Add(new(L.T("残量を今すぐ取得"), () => _ = Refresh(force: true), Enabled: !busy));
+        if (T3Usage.CanOpenT3Code()) entries.Add(new(L.T("T3 Code を開く"), T3Usage.OpenT3Code));
+        entries.Add(new(L.T("最新値を読み込む"), () => _ = Refresh(force: true), Enabled: !busy));
         MenuEntry Order(bool fiveHourFirst, string label) => new(label, () =>
         {
             prefs.FiveHourFirst = fiveHourFirst; prefs.Save();
@@ -226,9 +225,18 @@ internal sealed class TrayApplicationContext : ApplicationContext
         entries.Add(new(L.T("アプリを終了する"), ConfirmExit));
         return entries;
     }
-    // The two taskbar values, so the menu answers "how much is left" even when the taskbar text is hidden.
-    private string StatusLine() => busy ? L.T("残量を更新しています…")
-        : $"{ClockTextRenderer.TaskbarName(shownTop.Provider)} {ClockTextRenderer.TaskbarValue(shownTop)} · {ClockTextRenderer.TaskbarName(shownBottom.Provider)} {ClockTextRenderer.TaskbarValue(shownBottom)}";
+
+    // The taskbar values, so the menu answers "how much is left" even when the taskbar text is hidden.
+    private string StatusLine()
+    {
+        if (busy) return L.T("残量を更新しています…");
+        var parts = new[] { shownTop, shownBottom }
+            .Where(r => !string.IsNullOrEmpty(r.Provider))
+            .Select(r => $"{ClockTextRenderer.TaskbarName(r.Provider)} {ClockTextRenderer.TaskbarValue(r)}");
+        var line = string.Join(" · ", parts);
+        return line.Length > 0 ? line : L.T("未接続");
+    }
+
     private void ToggleStartup()
     {
         try
@@ -247,14 +255,16 @@ internal sealed class TrayApplicationContext : ApplicationContext
             MessageBox.Show(L.T("自動起動の設定を保存できませんでした。"), "Usage Limit Viewer");
         }
     }
+
     private void SwitchLanguage(string language)
     {
         if (prefs.Language == language) return;
         prefs.Language = language; prefs.Save();
-        try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(UsageLimitViewer.Compat.ProcessPath!, "--restarted") { UseShellExecute = false })?.Dispose(); }
+        try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(Compat.ProcessPath!, "--restarted") { UseShellExecute = false })?.Dispose(); }
         catch (Exception) { return; }
         ExitThread();
     }
+
     private void ConfirmExit()
     {
         if (confirmingExit) return;
@@ -269,6 +279,7 @@ internal sealed class TrayApplicationContext : ApplicationContext
         }
         finally { confirmingExit = false; }
     }
+
     private string UpdateStatus() =>
         updating ? L.T("（更新しています…）")
         : available is { } release ? L.F("（v{version} があります）", ("version", release.Version.ToString(3)))
@@ -277,8 +288,6 @@ internal sealed class TrayApplicationContext : ApplicationContext
     private string? UpdateNotice() => !prefs.AutoUpdate && available is { } release
         ? L.F("このアプリの新しい版 v{version} があります", ("version", release.Version.ToString(3))) : null;
 
-    // manual: the reader chose "check and update now" (or clicked the new-version notice): always install, report the result.
-    // Otherwise automatic: install only when automatic updates are on, and stay quiet unless it fails twice in a row.
     private async Task CheckForUpdate(bool manual)
     {
         if (updating || closing || restartInto != null) return;
@@ -314,7 +323,6 @@ internal sealed class TrayApplicationContext : ApplicationContext
             updateState.LastCheck = DateTimeOffset.UtcNow;
             updateState.Failures++;
             updateState.LastError = e.Message;
-            // A single failure is usually the network; tell the reader only when it keeps failing, or when they asked.
             if (manual || updateState.Failures == 2)
                 TrayPresentation.Notify(tray, L.T("このアプリを更新できませんでした"), e.Message);
         }
@@ -326,6 +334,7 @@ internal sealed class TrayApplicationContext : ApplicationContext
             if (restartInto != null) RestartWhenIdle();
         }
     }
+
     // Restart into the updated exe, but never close a window the reader is using.
     private void RestartWhenIdle()
     {
@@ -338,25 +347,31 @@ internal sealed class TrayApplicationContext : ApplicationContext
         catch (Exception e) when (e is System.ComponentModel.Win32Exception or IOException) { return; }
         ExitThread();
     }
-    // force: a manual refresh, which asks Claude right away instead of waiting out the polling interval.
+
     private async Task Refresh(bool force = false)
     {
-        // A manual refresh during a running one is replayed right after it, not dropped.
         if (busy) { forceQueued |= force; return; }
         if (closing) return;
         busy = true; Apply();
-        var agyTask = RefreshAntigravity(force);
-        var grokTask = RefreshGrok(force);
-        var claudeTask = RefreshClaude(force);
-        var piUltraTask = RefreshPiUltra(force);
-        try { codex = await Providers.Codex(stop.Token); }
-        catch (OperationCanceledException) { codex = codex with { Error = L.T("接続がタイムアウトしました") }; }
-        catch (Exception e) { codex = codex with { Error = e.Message }; }
+        var piTask = PiGoogleUltraUsage.HasCredentials ? RefreshPiUltra(force) : Task.CompletedTask;
+        try
+        {
+            var fresh = await T3Usage.ReadLive(stop.Token);
+            if (fresh.Count > 0)
+            {
+                t3Readings = T3Usage.MergeWithPinned(fresh, t3Readings, prefs, shownTop.Provider, shownBottom.Provider);
+                t3Error = null;
+            }
+            else
+            {
+                t3Error = L.T("T3 Code に表示できる残量がありません");
+            }
+        }
+        catch (OperationCanceledException) { t3Error = L.T("接続がタイムアウトしました"); }
+        catch (Exception e) { t3Error = e.Message; }
         finally
         {
-            // Always clear busy, or one unexpected provider error would stop every later refresh.
-            try { await Task.WhenAll(agyTask, grokTask, claudeTask, piUltraTask); }
-            catch (Exception) { }
+            try { await piTask; } catch (Exception) { }
             finally
             {
                 busy = false;
@@ -365,113 +380,53 @@ internal sealed class TrayApplicationContext : ApplicationContext
             }
         }
     }
-    // Weekly limits that start a CLI process change slowly; ask every few minutes unless the reader asked to refresh now.
-    private static readonly TimeSpan SlowInterval = TimeSpan.FromMinutes(3);
-    private static bool RecentlyFetched(Reading reading) =>
-        reading.Error == null && reading.Updated is { } at && DateTimeOffset.UtcNow - at < SlowInterval;
-    private async Task RefreshAntigravity(bool force)
-    {
-        if (!force && RecentlyFetched(agy)) return;
-        try { agy = await Providers.AntigravityLive(stop.Token); }
-        catch (OperationCanceledException) { agy = agy with { Error = L.T("取得がタイムアウトしました") }; }
-        catch (Exception e) { agy = agy with { Error = e.Message }; }
-    }
-    private async Task RefreshClaude(bool force)
-    {
-        // Prefer the account-wide API; fall back to the status line snapshot, keeping the last values grayed out on failure.
-        try
-        {
-            claude = await ClaudeUsageApi.ReadLive(stop.Token, force);
-            claudeLoginNotified = false;
-            return;
-        }
-        catch (Exception e)
-        {
-            Reading? snapshot;
-            try { snapshot = ClaudeCodeUsage.ReadSnapshot(); } catch (Exception) { snapshot = null; }
-            var message = e is OperationCanceledException ? L.T("取得がタイムアウトしました")
-                : e is IOException or HttpRequestException ? e.Message : L.T("Claudeの使用状況を取得できません");
-            bool needsLogin = e is ClaudeLoginRequiredException;
-            if (snapshot is { Quotas.Count: > 0 } && !snapshot.Stale) claude = snapshot with { NeedsLogin = needsLogin };
-            else if (claude is { Quotas.Count: > 0 }) claude = claude with { Error = message, NeedsLogin = needsLogin };
-            else claude = snapshot is { Quotas.Count: > 0 } ? snapshot with { NeedsLogin = needsLogin } : new Reading("Claude Code", [], null, message, NeedsLogin: needsLogin);
-            // Say so once when the sign-in runs out, not on every refresh.
-            if (needsLogin && !claudeLoginNotified)
-            {
-                claudeLoginNotified = true;
-                ui.Post(_ =>
-                {
-                    balloonClick = OpenClaudeLogin;
-                    TrayPresentation.Notify(tray, L.T("Claude Code のログインが切れています"), L.T("クリックするとログイン画面を開きます。"));
-                }, null);
-            }
-        }
-    }
 
-    // Opens claude auth login; when its window closes, ask Claude again right away instead of waiting a minute.
-    private void OpenClaudeLogin()
-    {
-        if (closing) return;
-        var login = ClaudeLogin.Start();
-        if (login == null) return;
-        login.EnableRaisingEvents = true;
-        login.Exited += (_, _) => { login.Dispose(); ui.Post(_ => _ = Refresh(force: true), null); };
-    }
-    private async Task RefreshGrok(bool force)
-    {
-        if (!force && RecentlyFetched(grok)) return;
-        try { grok = await GrokUsage.ReadLive(stop.Token); }
-        catch (OperationCanceledException) { grok = grok with { Error = L.T("取得がタイムアウトしました") }; }
-        catch (Exception e) { grok = grok with { Error = e.Message }; }
-    }
     private async Task RefreshPiUltra(bool force)
     {
-        try
-        {
-            piUltra = await PiGoogleUltraUsage.ReadLive(stop.Token, force);
-            return;
-        }
+        try { piUltra = await PiGoogleUltraUsage.ReadLive(stop.Token, force); }
         catch (Exception e)
         {
             var message = e is OperationCanceledException ? L.T("取得がタイムアウトしました")
                 : e is IOException or HttpRequestException ? e.Message : L.T("Google AI Ultra の使用状況を取得できません");
-            if (piUltra is { Quotas.Count: > 0 } && message != PiGoogleUltraUsage.NotFoundMessage)
+            if (message == PiGoogleUltraUsage.NotFoundMessage)
+                piUltra = null;
+            else if (piUltra is { Quotas.Count: > 0 })
                 piUltra = piUltra with { Error = message };
             else
                 piUltra = new Reading(PiGoogleUltraUsage.ProviderName, [], null, message);
         }
     }
+
+    private List<Reading> CurrentReadings()
+    {
+        var list = t3Error == null
+            ? new List<Reading>(t3Readings)
+            : t3Readings.Count > 0
+                ? t3Readings.Select(r => r with { Error = t3Error }).ToList()
+                : [new Reading("T3 Code", [], null, t3Error)];
+        if (piUltra != null && !T3Usage.ContainsPiUltra(list))
+            list.Add(piUltra);
+        return list;
+    }
+
     private void Apply()
     {
         if (closing) return;
-        Reading? displayedClaude = claude;
-        if (displayedClaude == null && (prefs.TaskbarTop == "Claude Code" || prefs.TaskbarBottom == "Claude Code"))
-            displayedClaude = ClaudeCodeUsage.Waiting;
-        // Show Grok whenever its CLI is installed, so a failed fetch explains itself instead of hiding the card.
-        Reading? displayedGrok = grok.Quotas.Count > 0 || prefs.TaskbarTop == "Grok" || prefs.TaskbarBottom == "Grok" ||
-            (grok.Error != null && grok.Error != L.T("Grok CLIが見つかりません")) ? grok : null;
-        // Show Google AI Ultra whenever Pi has a Google AI Ultra login or it is pinned to the taskbar.
-        Reading? displayedPiUltra = piUltra != null && (piUltra.Quotas.Count > 0 ||
-            prefs.TaskbarTop == PiGoogleUltraUsage.ProviderName || prefs.TaskbarBottom == PiGoogleUltraUsage.ProviderName ||
-            (piUltra.Error != null && piUltra.Error != PiGoogleUltraUsage.NotFoundMessage)) ? piUltra : null;
-        form.UpdateReadings(codex, agy, displayedClaude, displayedGrok, displayedPiUltra, busy);
-        var top = ForTaskbar(prefs.TaskbarTop, displayedClaude, displayedPiUltra);
-        var bottom = ForTaskbar(prefs.TaskbarBottom, displayedClaude, displayedPiUltra);
+        var current = CurrentReadings();
+        var ordered = DetailsForm.OrderedReadings(prefs, current);
+        form.UpdateReadings(ordered, busy);
+        var top = ordered.Count > 0 ? ordered[0] : new Reading("T3 Code", [], null, t3Error);
+        var bottom = ordered.Count > 1 ? ordered[1] : new Reading("", [], null);
         widget.UpdateReadings(top, bottom);
         form.PositionAtTray();
         shownTop = top; shownBottom = bottom;
         var extra = UpdateNotice() ?? L.T("クリックで詳細");
         tray.Text = TooltipText.For(TooltipText.Title, TooltipText.Status(top), extra);
-        agyTray.Text = TooltipText.For(TooltipText.Title, TooltipText.Status(bottom), extra);
+        agyTray.Text = string.IsNullOrEmpty(bottom.Provider)
+            ? tray.Text
+            : TooltipText.For(TooltipText.Title, TooltipText.Status(bottom), extra);
     }
-    private Reading ForTaskbar(string provider, Reading? displayedClaude, Reading? displayedPiUltra) => provider switch
-    {
-        "Antigravity" => agy,
-        "Claude Code" => displayedClaude ?? ClaudeCodeUsage.Waiting,
-        "Grok" => grok,
-        PiGoogleUltraUsage.ProviderName => displayedPiUltra ?? new Reading(PiGoogleUltraUsage.ProviderName, [], null, PiGoogleUltraUsage.NotFoundMessage),
-        _ => codex
-    };
+
     private void OnSessionSwitch(object? sender, Microsoft.Win32.SessionSwitchEventArgs e)
     {
         if (e.Reason is Microsoft.Win32.SessionSwitchReason.SessionLock or Microsoft.Win32.SessionSwitchReason.ConsoleDisconnect
@@ -479,11 +434,13 @@ internal sealed class TrayApplicationContext : ApplicationContext
         else if (e.Reason is Microsoft.Win32.SessionSwitchReason.SessionUnlock or Microsoft.Win32.SessionSwitchReason.ConsoleConnect
             or Microsoft.Win32.SessionSwitchReason.RemoteConnect) Resume();
     }
+
     private void OnPowerModeChanged(object? sender, Microsoft.Win32.PowerModeChangedEventArgs e)
     {
         if (e.Mode == Microsoft.Win32.PowerModes.Suspend) Pause();
         else if (e.Mode == Microsoft.Win32.PowerModes.Resume) Resume();
     }
+
     // System events may arrive on their own thread; timers and readings belong to the UI thread.
     private void Pause() => ui.Post(_ => { if (!closing) poll.Stop(); }, null);
     private void Resume() => ui.Post(_ => ResumePolling(), null);
@@ -491,9 +448,9 @@ internal sealed class TrayApplicationContext : ApplicationContext
     {
         if (closing) return;
         poll.Stop(); poll.Start();
-        // The network may need a moment after waking; the first refresh simply retries on the next tick if it fails.
         _ = Refresh();
     }
+
     protected override void ExitThreadCore()
     {
         Microsoft.Win32.SystemEvents.SessionSwitch -= OnSessionSwitch;

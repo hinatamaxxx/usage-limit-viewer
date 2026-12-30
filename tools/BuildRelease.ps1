@@ -12,8 +12,8 @@ $payload = Join-Path $work 'payload'
 $package = Join-Path $work 'package'
 New-Item -ItemType Directory -Path $payload, $package -Force | Out-Null
 try {
-    # Documents and scripts that go beside the exe; the exe embeds them so `--setup` can install them too.
-    foreach ($file in @('README.md', 'README.en.md', 'LICENSE', 'EnableClaudeCode.ps1', 'ClaudeCodeStatusLine.ps1')) {
+    # Documents that go beside the exe; the exe embeds them so `--setup` can install them too.
+    foreach ($file in @('README.md', 'README.en.md', 'LICENSE')) {
         Copy-Item -LiteralPath (Join-Path $root $file) -Destination $payload
     }
     Add-Type -AssemblyName System.IO.Compression.FileSystem

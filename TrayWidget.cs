@@ -34,7 +34,7 @@ internal sealed class TrayWidget : Form
         AutoScaleMode = AutoScaleMode.None;
         BackColor = Color.FromArgb(35, 35, 35);
         Text = "Usage Limit Viewer Taskbar";
-        AccessibleName = L.T("CodexとAntigravityの残り使用量");
+        AccessibleName = L.T("AIサービスの残り使用量");
         timer.Tick += (_, _) => Align();
         timer.Start();
     }

@@ -33,6 +33,7 @@ internal static class PiGoogleUltraUsage
     }
 
     private static string CachePath => Path.Combine(Preferences.Folder, "pi-google-ultra-cache.json");
+    internal static bool HasCredentials => File.Exists(CredentialsPath);
 
     // Last successful reading (quota numbers only, never credentials), so restarts or token idle show grayed values.
     internal static Reading? LoadCache()
@@ -168,6 +169,6 @@ internal static class PiGoogleUltraUsage
                 detail = L.F("内訳: {shares}", ("shares", summary));
             }
         }
-        return new Reading(ProviderName, [new Quota("月間", remaining, reset)], captured, Source: L.T("Pi経由"), Detail: detail);
+        return new Reading(ProviderName, [new Quota("月間", remaining, reset, QuotaKind.Monthly)], captured, Source: L.T("Pi経由"), Detail: detail);
     }
 }

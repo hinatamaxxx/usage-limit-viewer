@@ -65,16 +65,6 @@ namespace UsageLimitViewer
         internal static void SetArguments(this ProcessStartInfo start, IEnumerable<string> arguments) =>
             start.Arguments = string.Join(" ", arguments.Select(Quote));
 
-        internal static Task WaitForExitAsync(this Process process, CancellationToken token)
-        {
-            var done = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-            process.EnableRaisingEvents = true;
-            process.Exited += (_, _) => done.TrySetResult(true);
-            if (process.HasExited) done.TrySetResult(true);
-            if (token.CanBeCanceled) token.Register(() => done.TrySetCanceled());
-            return done.Task;
-        }
-
         // Reads a line, giving up when the token is cancelled (the caller then stops the process, which ends the read).
         internal static async Task<string?> ReadLineAsync(this StreamReader reader, CancellationToken token)
         {

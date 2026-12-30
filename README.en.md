@@ -4,116 +4,106 @@
 
 [日本語](README.md) | English
 
-Usage Limit Viewer shows how much of your AI usage limits is left as two lines in the Windows 11 system tray (taskbar). Choose the two services to show from Codex, Antigravity CLI, Claude Code, and Grok Build CLI.
+A lightweight Windows 11 tray app that shows remaining AI usage limits for your connected [T3 Code](https://github.com/pingdotgg/t3code) providers as two lines right next to the taskbar clock.
+
+No separate logins or per-CLI setup are needed in this viewer. Only providers signed in through T3 Code appear automatically—unused or unconfigured subscriptions stay hidden.
 
 ![Taskbar display](docs/taskbar.jpg)
 
 ## Quick install
 
-**Ask an AI agent**: tell Claude Code, Codex, or another agent:
-
-> Install https://github.com/hinatamaxxx/usage-limit-viewer.
-
-**Install it yourself**: run this line in PowerShell (no need to run as administrator):
+Run one line in PowerShell (no administrator rights needed):
 
 ```powershell
 irm https://raw.githubusercontent.com/hinatamaxxx/usage-limit-viewer/main/get.ps1 | iex
 ```
 
-It downloads the latest version, checks its SHA-256, and installs it into `%LOCALAPPDATA%\Programs\UsageLimitViewer`. It also turns on startup at Windows sign-in. A finished screen appears at the end; click **Done** to start the app.
+It downloads the latest release from GitHub Releases, verifies its SHA-256 checksum, installs into `%LOCALAPPDATA%\Programs\UsageLimitViewer`, and enables startup on new installs.
 
-## Features
+**Or ask your agent in T3 Code** (see [AGENTS.md](AGENTS.md)):
 
-- See your remaining quota in the taskbar while you work.
-- Click to open “Usage” with each service's remaining quota, reset time, and last fetch time.
-- Choose the services to show by dragging and dropping cards in “Usage”.
-- New versions install themselves.
-- Japanese and English.
+> Install https://github.com/hinatamaxxx/usage-limit-viewer.
 
-![Usage](docs/preview-en.jpg)
+### Requirements
 
-## Prepare your services
-
-**Set up only the services you want to display.** CLI tools are not bundled with this app. Sign in to an account with a quota for each service you use.
-
-| Service | What you need |
-| --- | --- |
-| Codex | Install and sign in to the Codex desktop app or [Codex CLI](https://github.com/openai/codex) (npm installs work too). |
-| Antigravity | Install and sign in to [Antigravity CLI (agy)](https://antigravity.google/docs/cli-install). See the limitation below. |
-| Claude | Install [Claude Code CLI](https://code.claude.com/docs/en/setup) and run `claude auth login`. To show quota for your Claude Desktop or web account, sign in to the CLI with the same account. |
-| Grok | Install the [official Grok Build CLI](https://docs.x.ai/build/cli/reference) and run `grok login`. The app displays the CLI's weekly quota. |
-
-Antigravity quota may be unavailable with some agy versions. With agy 1.2.12, the quota command can run as a model prompt and consume quota. If the app detects this, it stops fetching Antigravity until the app is restarted.
+- **Windows 10 / 11** (runs on built-in .NET Framework 4.8; single ~1.4 MB executable, no extra runtime needed)
+- **[T3 Code](https://github.com/pingdotgg/t3code)** installed and running with your desired providers signed in
+- Optional: local Pi sign-in (`~/.pi/agent/auth.json`) if you also want monthly Google AI Ultra allowance
 
 ### Keep the display visible
 
-In Windows **Settings → Personalization → Taskbar → Other system tray icons**, turn on **all four tray icons** for this app. Keep the four icons adjacent to form the two-row quota display.
+In Windows **Settings → Personalization → Taskbar → Other system tray icons**, turn on **all four icons** for Usage Limit Viewer and place them side by side to form the two-line display.
 
-## Using the app
+## Supported quotas
 
-![Right-click menu](docs/menu-en.jpg)
+Limits are read via T3 Code's official `t3 usage limits` command, so checking limits **never consumes quota** and automatically tracks whatever T3 Code supports.
+
+| Provider | Quotas displayed | Source |
+| --- | --- | --- |
+| **Codex** | 5-hour session, Weekly | Via T3 Code |
+| **Claude** | 5-hour session, Weekly, per-model weekly (e.g. Fable) | Via T3 Code |
+| **Antigravity** | Gemini (5-hour, Weekly), Claude / GPT (5-hour, Weekly) | Via T3 Code |
+| **Grok Build / Cursor** | Weekly / Overall plan allowance | Via T3 Code |
+| **Other T3 Code providers** | OpenCode, Muse Code, multiple accounts, external quota sources (picked up automatically) | Via T3 Code |
+| **Pi (Google AI Ultra)** | Monthly allowance and model share breakdown (shown only when Pi is signed in locally) | Local Pi auth (supplement) |
+
+- **Unconfigured subscriptions stay hidden**: providers that are not signed in or enabled in T3 Code do not appear in the taskbar or popup (if you sign out of a provider currently shown in the taskbar, its last value stays grayed out until restarted or updated).
+- With only **one** provider connected, only the top taskbar row is shown.
+- Multiple accounts under the same provider name are automatically disambiguated (e.g. `Codex`, `Codex (2)`).
+
+## Usage
+
+![Usage popup](docs/preview-en.jpg)
 
 | Action | Result |
 | --- | --- |
-| Left-click | Open “Usage”. Click again or outside the popup to close it. |
-| Right-click | The menu starts with your current quota. Besides “Open usage” and “Refresh limits now”, value order, hover behavior, startup and language are under “More”, and updates under “Updates”. “Exit the app” asks for confirmation first. |
-| Enable “Open details on hover” | Hover over the quota display to open “Usage”. Move the pointer outside both the display and the popup to close it. |
+| **Left-click** | Open the “Usage” popup. Click again or outside to close. |
+| **Drag & drop cards** | Reorder providers: **card #1 is the top taskbar row, card #2 is the bottom row**, and card #3 onward fold to one line (click to expand). |
+| **Right-click** | Shows current limits plus “Open usage”, “Open T3 Code”, “Reload latest limits”, “More”, “Updates”, and “Exit the app”. |
+| **Open details on hover** | Enable under “More” to open the popup simply by hovering over the taskbar display. |
 
-“Usage” shows each service with remaining-quota bars. Drag and drop cards to reorder them: **the first card is the taskbar’s top row and the second its bottom row** (tagged “Top” and “Bottom”). Cards from the third on fold to one line; click one to open it. The order is saved.
-
-For Codex and Claude plans with both 5-hour and weekly quotas, a value such as “20%(80%)” shows 5-hour remaining first and weekly remaining in parentheses. Choose “More” → “Value order” → “Weekly (5-hour) order” to reverse the order.
-
-Quota normally refreshes every minute (every three minutes for Antigravity and Grok, which start their CLIs to fetch). Fetching pauses while the screen is locked or the PC sleeps and refreshes as soon as you return. During rate limits, the app keeps the last values. Previously fetched values turn gray if fetching fails; “—” means no value has been fetched yet.
-
-![Grok in the bottom row](docs/grok-taskbar.jpg)
+- **5-hour & weekly format**: providers with both windows display as `20%(80%)` (5-hour first, weekly in parentheses). Switch to `Weekly (5-hour) order` under **More → Value order**.
+- **Polling & sleep**: reloads T3 Code's local limit cache every minute, pauses during lock/sleep, and keeps the last known values in gray while T3 Code is closed or a provider shown in the taskbar is temporarily unavailable.
+- **Languages**: switch between Japanese and English under **More → Language / 言語**.
 
 ## Startup and updates
 
-- **Startup**: on after installing. Switch it under “More” → “Start with Windows” in the right-click menu. You can also turn it on or off in Windows **Settings → Apps → Startup** or Task Manager; the menu check mark shows the same state.
-- **Updates**: the app checks for a new version once a day and, when there is one, swaps it in and restarts (no administrator rights). Only files matching the release's SHA-256 are used. Successful updates are silent; you are told only if updating fails twice in a row. “Updates” in the right-click menu has “Check and update now” and an “Update automatically (daily)” switch. When automatic updates are off, the app tells you a new version is available.
+- **Startup**: toggle under **More → Start with Windows** (stays in sync with Windows **Settings → Apps → Startup**).
+- **Auto-updates**: checks GitHub Releases daily, verifies SHA-256, swaps the executable, and restarts cleanly when idle (no UAC). Manage under **Updates** in the right-click menu.
 
-## If Claude quota is missing
+## Data and security
 
-First run `claude auth login` in Claude Code CLI to check your sign-in. The app normally uses this sign-in to fetch 5-hour and weekly quota. Quota is account-wide, so usage from Claude Desktop and the web is included.
+- **No access to T3 Code secrets**: never reads T3 Code's encrypted secret files or tokens—only quota numbers returned by `t3 usage limits`.
+- **No emails stored or shown**: email addresses and email-like labels from T3 responses are stripped automatically and never written to the UI, cache, or diagnostics.
+- **Optional Pi supplement**: only if `~/.pi/agent/auth.json` exists, the local OAuth token is sent solely to Google's quota endpoint and never modified or logged.
 
-Automatic fetching uses an undocumented Anthropic API that may change. If it becomes unavailable, enable the [official status line](https://code.claude.com/docs/en/statusline) bridge to display quota supplied after Claude Code CLI responses. Run this once in PowerShell:
-
-```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File "$env:LOCALAPPDATA\Programs\UsageLimitViewer\EnableClaudeCode.ps1"
-```
-
-## Data and sign-ins
-
-Settings and quota cache are stored on this PC. The app uses Claude's sign-in only for quota requests to Anthropic. Renewing the sign-in is left to the Claude Code CLI: the app only reads the CLI credentials file and never changes it. While the sign-in has expired because the CLI has been idle, Claude quota stops updating until the CLI is next used. Credentials are not copied to a separate app-owned location or written to logs.
-
-### Registry and files the app changes
+### Registry and files
 
 | Kind | Location |
 | --- | --- |
-| Registry | `HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\UsageLimitViewer` (the Installed apps entry; nothing else is written) |
-| Program | `%LOCALAPPDATA%\Programs\UsageLimitViewer` |
+| Registry | `HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\UsageLimitViewer` (Installed apps entry only) |
+| App binary | `%LOCALAPPDATA%\Programs\UsageLimitViewer` |
 | Settings | `%APPDATA%\UsageLimitViewer\settings.json` |
-| Quota cache, update record, diagnostics, status-line bridge script | `%LOCALAPPDATA%\UsageLimitViewer` |
+| Quota cache, update record, diagnostics | `%LOCALAPPDATA%\UsageLimitViewer` |
 | Start menu | `%APPDATA%\Microsoft\Windows\Start Menu\Programs\Usage Limit Viewer.lnk` |
-| Startup (only when on) | `Usage Limit Viewer.lnk` in the Startup folder |
-
-When you switch startup in Windows settings, Windows itself records that choice. The app only reads it and never changes it.
+| Startup (when enabled) | `Usage Limit Viewer.lnk` in the Startup folder |
 
 ## Uninstalling
 
-In Windows **Settings → Apps → Installed apps**, select “Usage Limit Viewer” and click **Uninstall**. By default, settings and quota cache are removed too; turn on “Keep settings and data” to carry them over to a reinstall. Progress and the result appear in the same window. The Claude Code status-line bridge script is kept because Claude Code's settings may point to it.
+Uninstall **Usage Limit Viewer** from Windows **Settings → Apps → Installed apps**, or run:
 
-To run it from a command line, use `"%LOCALAPPDATA%\Programs\UsageLimitViewer\UsageLimitViewer.exe" --uninstall --silent`. Add `--keep-settings` to keep settings.
+```powershell
+& "$env:LOCALAPPDATA\Programs\UsageLimitViewer\UsageLimitViewer.exe" --uninstall --silent
+```
 
-## Linux (KDE Plasma)
+Add `--keep-settings` to preserve settings and cached data. If you previously enabled the v2 Claude Code status line bridge, `%LOCALAPPDATA%\UsageLimitViewer\ClaudeCodeStatusLine.ps1` and the `statusLine` entry in `~/.claude/settings.json` are preserved and can be removed manually if no longer needed.
 
-On KDE Plasma 6 (e.g. Kubuntu), the same two-line display appears in the [win11-shell](https://github.com/hinatamaxxx/win11-shell) taskbar. See [linux/README.md](linux/README.md) (Japanese) for setup.
+## Linux (KDE Plasma 6)
 
-## Requirements and limitations
+See [linux/README.md](linux/README.md) (Japanese) for the KDE Plasma 6 companion, which operates independently from Windows v3 by querying each CLI / API directly.
 
-- Unofficial, unsigned app for Windows 11. It runs on .NET Framework 4.8, which is part of Windows, so nothing else needs installing (the app is about 1.4 MB).
-- Mixed-DPI monitors and startup after a reboot are unverified.
-- Service or CLI changes may prevent quota fetching. Grok support covers the Grok Build CLI weekly quota, not separate per-chat limits on the web.
-- Provided as is. Bug and security reports, questions, and requests are not accepted (use at your own risk, as stated in the [MIT License](LICENSE)).
+## Notes
 
-Development assistance: Codex (GPT-6 Sol / Medium, GPT-6.1 Sol / Ultra and High) and Claude Code (Claude Opus 5.5 / Medium). Japanese and English proofreading: Gemini 3.8 Flash (High) / High. The values following each model name are reasoning-effort settings.
+- Unofficial, unsigned personal open-source project for Windows 10 / 11, unaffiliated with T3 Code (Ping Labs / T3 Tools) or any AI provider.
+- Mixed-DPI multi-monitor setups are unverified.
+- Provided as is under the [MIT License](LICENSE).

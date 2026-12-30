@@ -8,11 +8,11 @@ namespace UsageLimitViewer;
 internal sealed class DetailsForm : Form
 {
     private const int LogicalWidth = 272, HeaderHeight = 44, Pad = 8, Gap = 6, CardPad = 12;
-    private const int TitleHeight = 20, LoginRow = 30, RowHeight = 48, FooterLine = 16, FoldedHeight = 34, MaxListHeight = 460;
+    private const int TitleHeight = 20, RowHeight = 48, FooterLine = 16, FoldedHeight = 34, MaxListHeight = 460;
     private static readonly Color Surface = Color.FromArgb(32, 32, 32), Border = Color.FromArgb(62, 62, 62);
     private static readonly Color CardFill = Color.FromArgb(43, 43, 43), CardHover = Color.FromArgb(50, 50, 50), CardBorder = Color.FromArgb(58, 58, 58);
     private static readonly Color Ink = Color.White, Muted = Color.FromArgb(200, 200, 200), Faint = Color.FromArgb(150, 150, 150);
-    private static readonly Color Track = Color.FromArgb(64, 64, 64), Accent = Color.FromArgb(76, 194, 255), Amber = Color.FromArgb(252, 225, 0);
+    private static readonly Color Track = Color.FromArgb(64, 64, 64), Accent = Color.FromArgb(76, 194, 255);
 
     private readonly Preferences prefs;
     private readonly System.Windows.Forms.Timer clock = new() { Interval = 1000 };
@@ -22,9 +22,8 @@ internal sealed class DetailsForm : Form
     private const int FadeDurationMs = 160;
     private long fadeStarted;
     private double fadeFrom, fadeTo;
-    private bool openedFromHover, expanded, refreshing;
-    private Reading codex = new("Codex", [], null), agy = new("Antigravity", [], null);
-    private Reading? claude, grok, piUltra;
+    private bool openedFromHover, refreshing;
+    private IReadOnlyList<Reading> readings = [];
     // Folded services the reader opened; cleared each time the popup opens so they start folded again.
     private readonly HashSet<string> openedProviders = [];
     private List<Card> cards = [];
@@ -37,10 +36,6 @@ internal sealed class DetailsForm : Form
     internal event Action? RefreshRequested;
     // Raised after a drag changed which services sit in the first two places, i.e. the taskbar's two rows.
     internal event Action? TaskbarChanged;
-    // The "Sign in" button on a card whose service needs signing in again.
-    internal event Action? LoginRequested;
-    private readonly Dictionary<string, Rectangle> loginButtons = [];
-    private bool hoverLogin;
     internal Func<Rectangle?>? TrayBounds;
 
     private sealed record Card(Reading Reading, bool Foldable, bool Folded, int Height)
@@ -63,7 +58,7 @@ internal sealed class DetailsForm : Form
         KeyPreview = true;
         StartPosition = FormStartPosition.Manual;
         ClientSize = new Size(S(LogicalWidth), S(HeaderHeight));
-        clock.Tick += (_, _) => { if (Visible) { PositionAtTray(); if (expanded) Invalidate(); } };
+        clock.Tick += (_, _) => { if (Visible) { PositionAtTray(); Invalidate(); } };
         clock.Start();
         fade.Tick += (_, _) => AdvanceFade();
         autoScroll.Tick += (_, _) => AutoScrollWhileDragging();
@@ -98,19 +93,20 @@ internal sealed class DetailsForm : Form
         Location = TrayPresentation.Above(anchor, Size, area);
     }
     internal void SetPinned(bool value) { prefs.Pinned = value; prefs.Save(); Invalidate(); }
-    internal void UpdateReadings(Reading c, Reading a, Reading? cl, Reading? gr, bool busy) =>
-        UpdateReadings(c, a, cl, gr, null, busy);
-    internal void UpdateReadings(Reading c, Reading a, Reading? cl, Reading? gr, Reading? pi, bool busy)
+
+    internal void UpdateReadings(IReadOnlyList<Reading> current, bool busy)
     {
-        codex = c; agy = a; claude = cl; grok = gr; piUltra = pi; refreshing = busy;
+        readings = current;
+        refreshing = busy;
         if (dragging == null) Relayout();
         Invalidate();
     }
-    internal void Reveal(bool nearTray = false, bool fromHover = false)
+
+    internal void Reveal(bool fromHover = false)
     {
         openedFromHover = fromHover;
         if (!Visible) { openedProviders.Clear(); scroll = 0; }
-        Expand(true, false);
+        Relayout();
         PositionAtTray();
         if (!Visible) { Opacity = 0; Show(); }
         Activate();
@@ -140,21 +136,22 @@ internal sealed class DetailsForm : Form
         fade.Stop();
         if (fadeTo == 0) { CancelDrag(); Hide(); Opacity = 1; }
     }
-    internal void Expand(bool value, bool animate = true)
-    {
-        expanded = value;
-        Relayout();
-        Invalidate();
-    }
 
     // The taskbar's top and bottom services always come first, so the list order and the taskbar agree;
     // the rest follow the order the reader dragged them into (default order until then).
-    internal static IEnumerable<Reading> OrderedReadings(Preferences display, params Reading?[] readings)
+    internal static List<Reading> OrderedReadings(Preferences display, IEnumerable<Reading> source)
     {
-        var present = readings.Where(r => r != null).Cast<Reading>().ToList();
+        var present = source.Where(r => r != null && !string.IsNullOrWhiteSpace(r.Provider)).ToList();
         var order = display.CardOrder ?? [];
-        return present.OrderBy(r => r.Provider == display.TaskbarTop ? 0 : r.Provider == display.TaskbarBottom ? 1 : 2)
-            .ThenBy(r => order.IndexOf(r.Provider) is var i && i >= 0 ? i : order.Count + present.IndexOf(r));
+        return present
+            .OrderBy(r => r.Provider.Equals(display.TaskbarTop, StringComparison.OrdinalIgnoreCase) ? 0
+                : r.Provider.Equals(display.TaskbarBottom, StringComparison.OrdinalIgnoreCase) ? 1 : 2)
+            .ThenBy(r =>
+            {
+                int i = order.FindIndex(p => p.Equals(r.Provider, StringComparison.OrdinalIgnoreCase));
+                return i >= 0 ? i : order.Count + present.IndexOf(r);
+            })
+            .ToList();
     }
 
     private int DetailHeight(Reading reading)
@@ -170,23 +167,17 @@ internal sealed class DetailsForm : Form
     {
         if (folded) return S(FoldedHeight);
         int rows = reading.Quotas.Count == 0 ? S(34) : reading.Quotas.Count * S(RowHeight) + DetailHeight(reading) + S(FooterLine);
-        if (reading.NeedsLogin && reading.Quotas.Count > 0) rows += S(LoginRow);
         return S(CardPad) + S(TitleHeight) + S(6) + rows + S(CardPad) - S(2);
     }
 
     private void Relayout()
     {
-        if (!expanded)
+        var ordered = OrderedReadings(prefs, readings);
+        if (ordered.Count == 0)
+            ordered = [new Reading("T3 Code", [], null, refreshing ? null : L.T("T3 Code を起動してください"))];
+        cards = ordered.Select((r, i) =>
         {
-            cards = [];
-            ClientSize = new Size(S(LogicalWidth), S(HeaderHeight));
-            return;
-        }
-        var ordered = OrderedReadings(prefs, codex, agy, claude, grok, piUltra).ToList();
-        cards = ordered.Select(r =>
-        {
-            // A card that needs signing in stays open so its Sign in button is in view.
-            bool foldable = ordered.IndexOf(r) >= 2 && !r.NeedsLogin;
+            bool foldable = i >= 2;
             bool folded = foldable && !openedProviders.Contains(r.Provider);
             return new Card(r, foldable, folded, CardHeight(r, folded));
         }).ToList();
@@ -218,9 +209,7 @@ internal sealed class DetailsForm : Form
         var g = e.Graphics;
         g.SmoothingMode = SmoothingMode.AntiAlias;
         g.Clear(Surface);
-        if (!expanded) { PaintCompact(g); return; }
         var list = ListBounds;
-        loginButtons.Clear();
         var state = g.Save();
         g.SetClip(list);
         foreach (var card in cards)
@@ -312,7 +301,7 @@ internal sealed class DetailsForm : Form
         int x = r.Left + S(CardPad), right = r.Right - S(CardPad), y = r.Top + (card.Folded ? (r.Height - S(TitleHeight)) / 2 : S(CardPad));
         int place = cards.IndexOf(card);
         // A gripper shows the card can be dragged; it appears on hover so the resting card stays calm.
-        if (hoverCard == reading.Provider || lifted)
+        if (cards.Count > 1 && (hoverCard == reading.Provider || lifted))
             using (var dots = new SolidBrush(Faint))
                 for (int row = 0; row < 3; row++)
                     for (int col = 0; col < 2; col++)
@@ -337,7 +326,7 @@ internal sealed class DetailsForm : Form
         TextRenderer.DrawText(g, reading.Provider, name, new Rectangle(x, y, nameWidth, S(TitleHeight)), Ink,
             TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding | TextFormatFlags.EndEllipsis);
         // The first two cards are the taskbar's two rows; a small tag says which.
-        if (place is 0 or 1)
+        if (place is 0 or 1 && readings.Count > 0)
             using (var tagFont = UiFont(9.5f))
             {
                 string tag = L.T(place == 0 ? "上段" : "下段");
@@ -358,7 +347,6 @@ internal sealed class DetailsForm : Form
         int width = right - x;
         if (reading.Quotas.Count == 0)
         {
-            if (reading.NeedsLogin) { PaintLogin(g, reading.Provider, x, y, width, lifted); return; }
             TextRenderer.DrawText(g, reading.Error ?? L.T("接続しています…"), small, new Rectangle(x, y, width, S(30)), Faint,
                 TextFormatFlags.WordBreak | TextFormatFlags.NoPadding | TextFormatFlags.EndEllipsis);
             return;
@@ -398,48 +386,13 @@ internal sealed class DetailsForm : Form
             y += detailH;
         }
         var age = reading.Updated?.ToLocalTime().ToString("MM/dd HH:mm:ss") ?? "—";
-        TextRenderer.DrawText(g, L.F("取得 {age}", ("age", age)) + (reading.Error == null || reading.NeedsLogin ? "" : L.T(" · 更新できません")), small,
+        TextRenderer.DrawText(g, L.F("取得 {age}", ("age", age)) + (reading.Error == null ? "" : L.T(" · 更新できません")), small,
             new Rectangle(x, y, width, S(15)), Faint, TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding | TextFormatFlags.EndEllipsis);
-        if (reading.NeedsLogin) PaintLogin(g, reading.Provider, x, y + S(FooterLine), width, lifted);
-    }
-
-    // "The sign-in has run out" with a Sign in button on the right. The cursor stays the arrow (it is a button, not a link).
-    private void PaintLogin(Graphics g, string provider, int x, int y, int width, bool lifted)
-    {
-        using var small = UiFont(11);
-        using var label = UiFont(11, true);
-        string text = L.T("ログイン");
-        int buttonWidth = TextRenderer.MeasureText(g, text, label, Size.Empty, TextFormatFlags.NoPadding).Width + S(20);
-        var button = new Rectangle(x + width - buttonWidth, y + S(3), buttonWidth, S(LoginRow - 6));
-        TextRenderer.DrawText(g, L.T("ログインが切れています"), small, new Rectangle(x, y, width - buttonWidth - S(8), S(LoginRow)), Amber,
-            TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding | TextFormatFlags.EndEllipsis);
-        bool hover = hoverLogin && !lifted && loginButtons.TryGetValue(provider, out var last) && last == button;
-        using (var fill = new SolidBrush(hover ? Color.FromArgb(100, 206, 255) : Accent))
-        using (var shape = Rounded(button, S(4)))
-            g.FillPath(fill, shape);
-        TextRenderer.DrawText(g, text, label, button, Color.Black, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
-        if (!lifted) loginButtons[provider] = button;
     }
 
     // Plenty left: accent blue; getting low: amber; nearly gone: red.
     private static Color LevelColor(double remaining) =>
         remaining >= 30 ? Accent : remaining >= 10 ? Color.FromArgb(252, 225, 0) : Color.FromArgb(255, 153, 164);
-
-    private void PaintCompact(Graphics g)
-    {
-        using var font = UiFont(12);
-        using var bold = UiFont(12, true);
-        int y = S(HeaderHeight) / 2 - S(10);
-        TextRenderer.DrawText(g, "Codex", font, new Point(S(14), y), Muted, TextFormatFlags.NoPadding);
-        TextRenderer.DrawText(g, codex.Compact, bold, new Point(S(62), y), Ink, TextFormatFlags.NoPadding);
-        TextRenderer.DrawText(g, "Antigravity", font, new Point(S(132), y), Muted, TextFormatFlags.NoPadding);
-        TextRenderer.DrawText(g, agy.Compact, bold, new Point(S(214), y), Ink, TextFormatFlags.NoPadding);
-        using var border = new Pen(Border);
-        g.DrawRectangle(border, 0, 0, ClientSize.Width - 1, ClientSize.Height - 1);
-    }
-
-    // The provider whose Sign in button is under the point (buttons are only on cards that are on screen).
-    private string? LoginButtonAt(Point p) => ListBounds.Contains(p) ? loginButtons.FirstOrDefault(b => b.Value.Contains(p)).Key : null;
 
     private Card? CardAt(Point p)
     {
@@ -453,21 +406,20 @@ internal sealed class DetailsForm : Form
     {
         base.OnMouseMove(e);
         if (dragging != null) { MoveDrag(e.Location); return; }
-        if (pressed != null && e.Button == MouseButtons.Left)
+        if (pressed != null && cards.Count > 1 && e.Button == MouseButtons.Left)
         {
             var drag = SystemInformation.DragSize;
             if (Math.Abs(e.Y - pressPoint.Y) > drag.Height || Math.Abs(e.X - pressPoint.X) > drag.Width) { StartDrag(); MoveDrag(e.Location); }
             return;
         }
-        var button = expanded ? Buttons().FirstOrDefault(b => b.Bounds.Contains(e.Location)).Id : null;
-        var card = expanded ? CardAt(e.Location)?.Reading.Provider : null;
-        bool overLogin = expanded && LoginButtonAt(e.Location) != null;
-        if (button != hoverButton || card != hoverCard || overLogin != hoverLogin) { hoverButton = button; hoverCard = card; hoverLogin = overLogin; Invalidate(); }
+        var button = Buttons().FirstOrDefault(b => b.Bounds.Contains(e.Location)).Id;
+        var card = CardAt(e.Location)?.Reading.Provider;
+        if (button != hoverButton || card != hoverCard) { hoverButton = button; hoverCard = card; Invalidate(); }
         if (button != tipButton)
         {
             tipButton = button;
             var tip = Buttons().FirstOrDefault(b => b.Id == button).Tip;
-            if (tip != null) tips.SetToolTip(this, tip); else tips.SetToolTip(this, null);
+            tips.SetToolTip(this, tip);
         }
     }
     protected override void OnMouseLeave(EventArgs e)
@@ -479,7 +431,6 @@ internal sealed class DetailsForm : Form
     {
         base.OnMouseDown(e);
         if (e.Button != MouseButtons.Left) return;
-        if (!expanded) { Expand(true); PositionAtTray(); return; }
         pressed = CardAt(e.Location);
         pressPoint = e.Location;
     }
@@ -490,11 +441,6 @@ internal sealed class DetailsForm : Form
         if (dragging != null) { FinishDrag(); return; }
         var card = pressed;
         pressed = null;
-        if (card != null && LoginButtonAt(e.Location) == card.Reading.Provider && LoginButtonAt(pressPoint) == card.Reading.Provider)
-        {
-            LoginRequested?.Invoke();
-            return;
-        }
         if (card != null && card == CardAt(e.Location))
         {
             if (card.Foldable) ToggleFold(card);
@@ -523,7 +469,7 @@ internal sealed class DetailsForm : Form
     protected override void OnMouseWheel(MouseEventArgs e)
     {
         base.OnMouseWheel(e);
-        if (!expanded || contentHeight <= listHeight) return;
+        if (contentHeight <= listHeight) return;
         scroll -= e.Delta * S(48) / 120;
         ClampScroll();
         if (dragging != null) MoveDrag(PointToClient(Cursor.Position));
@@ -568,18 +514,31 @@ internal sealed class DetailsForm : Form
         ClampScroll();
         if (scroll != before) MoveDrag(p);
     }
+    private static bool IsPlaceholder(Reading reading) =>
+        reading.Quotas.Count == 0 && reading.Provider.Equals("T3 Code", StringComparison.OrdinalIgnoreCase);
+
     private void FinishDrag()
     {
         var card = dragging!;
+        var realCards = cards.Where(c => !IsPlaceholder(c.Reading)).ToList();
+        if (realCards.Count < 2 || IsPlaceholder(card.Reading))
+        {
+            CancelDrag();
+            return;
+        }
         var order = cards.Where(c => c != card).Select(c => c.Reading.Provider).ToList();
         order.Insert(UsageLimitViewer.Compat.Clamp(dropIndex, 0, order.Count), card.Reading.Provider);
-        // Keep services that are not shown right now (for example Grok without its CLI) in their saved place at the end.
-        foreach (var provider in prefs.CardOrder ?? []) if (!order.Contains(provider)) order.Add(provider);
+        order.RemoveAll(p => cards.Any(c => IsPlaceholder(c.Reading) && c.Reading.Provider.Equals(p, StringComparison.OrdinalIgnoreCase)));
+        // Keep services that are not shown right now in their saved place at the end.
+        foreach (var provider in prefs.CardOrder ?? [])
+            if (!order.Any(p => p.Equals(provider, StringComparison.OrdinalIgnoreCase))) order.Add(provider);
         prefs.CardOrder = order;
         // The first two places are the taskbar's top and bottom rows.
-        var visible = cards.Select(c => c.Reading.Provider).ToHashSet();
+        var visible = realCards.Select(c => c.Reading.Provider).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var shown = order.Where(visible.Contains).ToList();
-        bool taskbarChanged = shown.Count >= 2 && (shown[0] != prefs.TaskbarTop || shown[1] != prefs.TaskbarBottom);
+        bool taskbarChanged = shown.Count >= 2 &&
+            (!shown[0].Equals(prefs.TaskbarTop, StringComparison.OrdinalIgnoreCase) ||
+             !shown[1].Equals(prefs.TaskbarBottom, StringComparison.OrdinalIgnoreCase));
         if (taskbarChanged) { prefs.TaskbarTop = shown[0]; prefs.TaskbarBottom = shown[1]; }
         prefs.Save();
         if (taskbarChanged) TaskbarChanged?.Invoke();
@@ -601,7 +560,6 @@ internal sealed class DetailsForm : Form
         if (keyData == Keys.Escape)
         {
             if (dragging != null) CancelDrag();
-            else if (expanded && prefs.Pinned) Expand(false);
             else CloseDetails();
             return true;
         }
@@ -615,11 +573,6 @@ internal sealed class DetailsForm : Form
         p.AddArc(r.Left, r.Top, d, d, 180, 90); p.AddArc(r.Right - d, r.Top, d, d, 270, 90);
         p.AddArc(r.Right - d, r.Bottom - d, d, d, 0, 90); p.AddArc(r.Left, r.Bottom - d, d, d, 90, 90); p.CloseFigure(); return p;
     }
-    internal static void DrawText(Graphics g, string text, int x, int y, float size, Color color)
-    {
-        using var f = new Font("Segoe UI", size * g.DpiY / 96f, FontStyle.Regular, GraphicsUnit.Pixel);
-        TextRenderer.DrawText(g, text, f, new Point(x, y), color, TextFormatFlags.NoPadding | TextFormatFlags.SingleLine);
-    }
     protected override void Dispose(bool disposing)
     {
         if (disposing) { clock.Dispose(); fade.Dispose(); autoScroll.Dispose(); tips.Dispose(); }
@@ -632,7 +585,7 @@ internal sealed class DetailsForm : Form
         if (reset == null) return L.T("リセット時刻不明");
         var left = reset.Value - now;
         if (left <= TimeSpan.Zero) return L.T("リセット時刻経過 · 更新待ち");
-        // Services report resets like 17:59:59.9; round to the minute so it reads 18:00 as the Claude app does.
+        // Services report resets like 17:59:59.9; round to the minute so it reads 18:00.
         var at = new DateTimeOffset((reset.Value.UtcTicks + TimeSpan.TicksPerMinute / 2) / TimeSpan.TicksPerMinute * TimeSpan.TicksPerMinute, TimeSpan.Zero).ToLocalTime();
         var today = now.ToLocalTime().Date;
         var ja = System.Globalization.CultureInfo.GetCultureInfo("ja-JP");
